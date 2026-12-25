@@ -39,10 +39,11 @@ struct Instruments: View {
     }
 
     private var speed: some View {
-        let knots = state.sogKnots(at: now)
+        // The digits and the bar share one rounded value, so they always agree.
+        let tenths = state.sogKnots(at: now).map { Int(($0 * 10).rounded()) }
         return Box(title: "SOG", corner: "kn") {
-            BigNumber(knots.map { String(format: "%.1f", $0) } ?? "-.-")
-            SpeedBar(knots: knots ?? 0)
+            BigNumber(tenths.map { "\($0 / 10).\($0 % 10)" } ?? "-.-")
+            SpeedBar(tenths: (tenths ?? 0) % 10)
             HStack {
                 Text("TRIP \(Format.nauticalMiles(state.distance)) NM")
                 Spacer()
@@ -90,24 +91,22 @@ private struct BigNumber: View {
     }
 }
 
-/// Half a knot per segment, turning orange at a J/24's hull speed.
+/// The decimal part of the speed, a tenth of a knot per segment, so small gains and losses
+/// are easy to see. It starts again at each whole knot.
 private struct SpeedBar: View {
-    let knots: Double
-    private static let maximum = 10.0, step = 0.5, hullSpeed = 6.0
+    let tenths: Int
 
     var body: some View {
         VStack(spacing: 2) {
-            HStack(spacing: 3) {
-                ForEach(0..<Int(Self.maximum / Self.step), id: \.self) { i in
-                    let lower = Double(i) * Self.step
-                    RoundedRectangle(cornerRadius: 2)
-                        .fill(knots >= lower + Self.step / 2
-                              ? (lower >= Self.hullSpeed ? Color.orange : .blue) : Color.primary.opacity(0.15))
+            HStack(spacing: 4) {
+                ForEach(0..<10, id: \.self) { i in
+                    RoundedRectangle(cornerRadius: 3)
+                        .fill(i < tenths ? Color.blue : Color.primary.opacity(0.15))
                 }
             }
             .frame(height: 24)
             HStack {
-                Text("0"); Spacer(); Text("5"); Spacer(); Text("10")
+                Text("0"); Spacer(); Text("0.5"); Spacer(); Text("1")
             }
             .font(.system(size: 14, weight: .semibold))
         }
