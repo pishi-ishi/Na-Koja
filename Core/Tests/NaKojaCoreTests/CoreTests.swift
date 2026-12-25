@@ -124,6 +124,25 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(state.gpsStatus(at: t0 + 5), .stale)
     }
 
+    func testSpeedTrend() throws {
+        func trend(_ speeds: [Double?], gapBeforeLast: Double = 0) -> Double? {
+            var s = InstrumentState(), t = 0.0
+            for (i, knots) in speeds.enumerated() {
+                t = Double(i) + (i == speeds.count - 1 ? gapBeforeLast : 0)
+                s.apply(.fix(fix(t, sog: knots.map { $0 / Units.knotsPerMps })))
+            }
+            return s.sogTrendKnots(at: t0 + t + 0.6)
+        }
+        let steady = [Double?](repeating: 5.9, count: 20)
+        XCTAssertEqual(try XCTUnwrap(trend(steady)), 0, accuracy: 1e-9)
+        XCTAssertEqual(try XCTUnwrap(trend(steady + [6.1])), 0.2, accuracy: 1e-9, "a whole knot is nothing special")
+        XCTAssertEqual(try XCTUnwrap(trend(steady + [5.4])), -0.5, accuracy: 1e-9)
+        XCTAssertEqual(try XCTUnwrap(trend([Double?](repeating: 2, count: 10) + steady)), 0, accuracy: 1e-9, "old speeds are forgotten")
+        XCTAssertNil(trend([5, 5, 5]), "too little history")
+        XCTAssertNil(trend(steady + [6.1], gapBeforeLast: 8), "GPS was lost")
+        XCTAssertNil(trend(steady + [nil]), "no speed now")
+    }
+
     func testFixGate() {
         var gate = FixGate(startedAt: t0)
         XCTAssertFalse(gate.accepts(fix(-60)), "cached fix")

@@ -39,11 +39,10 @@ struct Instruments: View {
     }
 
     private var speed: some View {
-        // The digits and the bar share one rounded value, so they always agree.
-        let tenths = state.sogKnots(at: now).map { Int(($0 * 10).rounded()) }
+        let knots = state.sogKnots(at: now)
         return Box(title: "SOG", corner: "kn") {
-            BigNumber(tenths.map { "\($0 / 10).\($0 % 10)" } ?? "-.-")
-            SpeedBar(tenths: (tenths ?? 0) % 10)
+            BigNumber(knots.map { String(format: "%.1f", $0) } ?? "-.-")
+            TrendBar(trend: state.sogTrendKnots(at: now))
             HStack {
                 Text("TRIP \(Format.nauticalMiles(state.distance)) NM")
                 Spacer()
@@ -91,26 +90,38 @@ private struct BigNumber: View {
     }
 }
 
-/// The decimal part of the speed, a tenth of a knot per segment, so small gains and losses
-/// are easy to see. It starts again at each whole knot.
-private struct SpeedBar: View {
-    let tenths: Int
+/// Speed now against its ten-second average, a tenth of a knot per segment:
+/// blue to the right when gaining, orange to the left when losing.
+private struct TrendBar: View {
+    let trend: Double?
+    private static let each = 10
 
     var body: some View {
+        let tenths = Int(((trend ?? 0) * 10).rounded())
         VStack(spacing: 2) {
-            HStack(spacing: 4) {
-                ForEach(0..<10, id: \.self) { i in
-                    RoundedRectangle(cornerRadius: 3)
-                        .fill(i < tenths ? Color.blue : Color.primary.opacity(0.15))
+            HStack(spacing: 3) {
+                ForEach(0..<Self.each, id: \.self) { i in
+                    segment(-tenths >= Self.each - i, .orange)
+                }
+                Rectangle().frame(width: 3, height: 32)
+                ForEach(0..<Self.each, id: \.self) { i in
+                    segment(tenths > i, .blue)
                 }
             }
-            .frame(height: 24)
+            .frame(height: 32)
             HStack {
-                Text("0"); Spacer(); Text("0.5"); Spacer(); Text("1")
+                Text("−1 kn").frame(maxWidth: .infinity, alignment: .leading)
+                Text(trend == nil ? "--" : tenths == 0 ? "STEADY" : tenths > 0 ? "GAINING" : "LOSING")
+                Text("+1 kn").frame(maxWidth: .infinity, alignment: .trailing)
             }
             .font(.system(size: 14, weight: .semibold))
         }
         .accessibilityHidden(true)
+    }
+
+    private func segment(_ on: Bool, _ color: Color) -> some View {
+        RoundedRectangle(cornerRadius: 2)
+            .fill(on ? color : Color.primary.opacity(0.15)).frame(height: 24)
     }
 }
 

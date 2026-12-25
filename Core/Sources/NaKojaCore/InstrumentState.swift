@@ -21,10 +21,15 @@ public struct InstrumentState: Equatable, Sendable {
     public private(set) var isStopped = false
     public private(set) var calibration: Calibration
     private var anchor: Fix?
+    /// Fixes with a speed from the last `trendWindow` seconds, oldest first.
+    private var recent: [Fix] = []
     private var axes: BoatAxes
     private var gravity: Vec?
     /// Bow direction as north, west, up.
     private var bow: Vec?
+
+    /// Speed is compared with its average over this many seconds.
+    public static let trendWindow = 10.0
 
     /// Time constant that takes waves and vibration out of heel and heading.
     static let smoothing = 1.0
@@ -72,6 +77,10 @@ public struct InstrumentState: Equatable, Sendable {
     private mutating func apply(_ f: Fix) {
         fix = f
         fixCount += 1
+        // After lost GPS the old speeds say nothing about the present.
+        if let last = recent.last, f.t - last.t > Self.staleAfter { recent = [] }
+        if f.sog != nil { recent.append(f) }
+        recent.removeAll { f.t - $0.t > Self.trendWindow }
         guard f.hAcc <= 20 else { return }
         if let sog = f.sog, (f.sogAcc ?? 0) <= 1 { maxSog = max(maxSog, sog) }
         guard let a = anchor else { anchor = f; return }
@@ -87,6 +96,15 @@ public struct InstrumentState: Equatable, Sendable {
 
     public func sogKnots(at now: Double) -> Double? {
         currentFix(at: now)?.sog.map { $0 * Units.knotsPerMps }
+    }
+
+    /// Knots gained (positive) or lost against the average of the previous ten seconds.
+    /// Nil until there are five seconds to compare with.
+    public func sogTrendKnots(at now: Double) -> Double? {
+        guard let fix = currentFix(at: now), let sog = fix.sog,
+              let first = recent.first, fix.t - first.t >= Self.trendWindow / 2 else { return nil }
+        let earlier = recent.dropLast().compactMap(\.sog)
+        return (sog - earlier.reduce(0, +) / Double(earlier.count)) * Units.knotsPerMps
     }
 
     public func cog(at now: Double) -> Double? { currentFix(at: now)?.cog }
