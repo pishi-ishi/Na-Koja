@@ -4,9 +4,7 @@ set -euo pipefail
 app=$1
 id=io.github.pishi-ishi.nakoja
 mkdir -p smoke
-udid=$(xcrun simctl list devices available -j | python3 -c '
-import json, sys
-print(next(d["udid"] for r, ds in json.load(sys.stdin)["devices"].items() if "iOS" in r for d in ds if d["name"].startswith("iPhone")))')
+udid=$(xcrun simctl create smoke "iPhone 13")
 xcrun simctl boot "$udid"
 xcrun simctl bootstatus "$udid" -b
 xcrun simctl install "$udid" "$app"
@@ -16,9 +14,22 @@ xcrun simctl launch "$udid" "$id" -smokeTest
 sleep 12
 xcrun simctl io "$udid" screenshot smoke/recording.png
 docs=$(xcrun simctl get_app_container "$udid" "$id" data)/Documents
-for _ in $(seq 60); do [ -e "$docs/smoke-done" ] && break; sleep 1; done
-sleep 5
-xcrun simctl io "$udid" screenshot smoke/replay.png
+for _ in $(seq 240); do
+  [ -e "$docs/smoke-done" ] && break
+  for request in "$docs"/photograph-*; do
+    [ -e "$request" ] || continue
+    xcrun simctl io "$udid" screenshot "smoke/${request##*photograph-}.png"
+    rm "$request"
+  done
+  sleep 0.5
+done
 cp -R "$docs/." smoke/
 [ -e "$docs/smoke-done" ] || { echo "The app never finished"; exit 1; }
 python3 ci/check_exports.py smoke
+# Small copies in the log, so the screens can be reviewed without downloading the artifact.
+mkdir -p build/small
+for shot in smoke/*.png; do
+  name=$(basename "$shot" .png)
+  sips -s format jpeg -s formatOptions 60 --resampleWidth 390 "$shot" --out "build/small/$name.jpg" >/dev/null
+  echo "SHOT $name $(base64 -i "build/small/$name.jpg" | tr -d '\n')"
+done

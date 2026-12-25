@@ -1,0 +1,59 @@
+import NaKojaCore
+import SwiftUI
+
+struct CalibrationView: View {
+    let recorder: Recorder
+    @Environment(\.dismiss) private var dismiss
+    @State private var measuring = false
+    @State private var message: String?
+
+    var body: some View {
+        NavigationStack {
+            TimelineView(.periodic(from: .now, by: 0.25)) { context in
+                let now = context.date.timeIntervalSince1970
+                let state = recorder.state
+                let saved = recorder.calibration
+                List {
+                    Section {
+                        LabeledContent("Heel now", value: state.heel(at: now).map { String(format: "%+.1f°", $0) } ?? "--")
+                        LabeledContent("Last zeroed", value: saved.levelledAt.map(Format.date) ?? "Never")
+                        Button(measuring ? "Measuring, keep still…" : "Set zero heel") {
+                            measuring = true
+                            Task {
+                                message = await recorder.setLevel()
+                                    ? "Heel is zeroed."
+                                    : "Couldn't measure. Mount the phone upright with the screen facing aft, then try again."
+                                measuring = false
+                            }
+                        }
+                        .disabled(measuring || !state.isMotionLive(at: now))
+                    } header: { Text("1. Heel") } footer: {
+                        Text("With the phone in its mount and the boat upright in flat water, crew centred. Takes 5 seconds. Redo it whenever the phone is remounted.")
+                    }
+                    Section {
+                        LabeledContent("Heading", value: bearing(state.headingTrue(at: now)))
+                        LabeledContent("COG", value: bearing(state.cog(at: now)))
+                        let match = state.headingOffsetMatchingCOG(at: now)
+                        Button("Match heading to COG") {
+                            if let match { recorder.setHeadingOffset(match); message = "Heading now matches COG." }
+                        }
+                        .disabled(match == nil)
+                        Stepper("Correction \(String(format: "%+.0f°", saved.headingOffset))") {
+                            recorder.setHeadingOffset(saved.headingOffset + 1)
+                        } onDecrement: {
+                            recorder.setHeadingOffset(saved.headingOffset - 1)
+                        }
+                    } header: { Text("2. Heading") } footer: {
+                        Text("Motor straight ahead above 2 knots with little wind or current, wait for both numbers to settle, then match. Or step the correction until heading agrees with a bearing you know.")
+                    }
+                }
+                .monospacedDigit()
+            }
+            .navigationTitle("Calibrate")
+            .toolbar { Button("Done") { dismiss() } }
+            .alert(message ?? "", isPresented: .init(get: { message != nil }, set: { if !$0 { message = nil } })) {}
+        }
+    }
+
+    private func bearing(_ v: Double?) -> String { v.map { Format.bearing($0) + "°T" } ?? "--" }
+}

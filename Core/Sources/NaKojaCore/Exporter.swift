@@ -29,23 +29,33 @@ public enum Exporter {
         return f.string(from: Date(timeIntervalSince1970: h.startedAt)) + "-" + String(safe)
     }
 
+    /// Each fix with the instrument readings at the moment it arrived.
+    private static func readings(_ session: Session) -> [(Fix, InstrumentState)] {
+        var state = InstrumentState()
+        return session.records.compactMap { record in
+            state.apply(record)
+            if case .fix(let f) = record { return (f, state) } else { return nil }
+        }
+    }
+
     // MARK: GPX
 
     /// A silence longer than this starts a new track segment, so maps don't draw across it.
     static let segmentGap = 10.0
 
-    /// Speed (m/s) and course use Garmin's TrackPointExtension, which many tools read.
+    /// Speed (m/s), course and bearing (true heading) use Garmin's TrackPointExtension, which many tools read.
+    /// Heel (degrees, positive to starboard) has no standard tag, so it has its own.
     static func gpx(_ session: Session) -> String {
         let time = isoFormatter()
         var out = """
         <?xml version="1.0" encoding="UTF-8"?>
-        <gpx version="1.1" creator="Na Koja" xmlns="http://www.topografix.com/GPX/1/1" xmlns:gpxtpx="http://www.garmin.com/xmlschemas/TrackPointExtension/v2">
+        <gpx version="1.1" creator="Na Koja" xmlns="http://www.topografix.com/GPX/1/1" xmlns:gpxtpx="http://www.garmin.com/xmlschemas/TrackPointExtension/v2" xmlns:nk="https://github.com/pishi-ishi/Na-Koja">
         <metadata><name>\(xml(session.header.name))</name><time>\(iso(session.header.startedAt, time))</time></metadata>
         <trk><name>\(xml(session.header.name))</name>
 
         """
         var last: Double?
-        for f in session.fixes {
+        for (f, state) in readings(session) {
             if let l = last {
                 if f.t - l > segmentGap { out += "</trkseg>\n<trkseg>\n" }
             } else {
@@ -55,12 +65,17 @@ public enum Exporter {
             out += "<trkpt lat=\"\(num(f.lat, 7))\" lon=\"\(num(f.lon, 7))\">"
             if let alt = f.alt { out += "<ele>\(num(alt, 1))</ele>" }
             out += "<time>\(iso(f.t, time))</time>"
-            if f.sog != nil || f.cog != nil {
-                out += "<extensions><gpxtpx:TrackPointExtension>"
+            let bearing = state.headingTrue(at: f.rx), heel = state.heel(at: f.rx)
+            out += "<extensions>"
+            if f.sog != nil || f.cog != nil || bearing != nil {
+                out += "<gpxtpx:TrackPointExtension>"
                 if let sog = f.sog { out += "<gpxtpx:speed>\(num(sog, 3))</gpxtpx:speed>" }
                 if let cog = f.cog { out += "<gpxtpx:course>\(num(cog, 1))</gpxtpx:course>" }
-                out += "</gpxtpx:TrackPointExtension></extensions>"
+                if let bearing { out += "<gpxtpx:bearing>\(num(bearing, 1))</gpxtpx:bearing>" }
+                out += "</gpxtpx:TrackPointExtension>"
             }
+            if let heel { out += "<nk:heel>\(num(heel, 1))</nk:heel>" }
+            out += "</extensions>"
             out += "</trkpt>\n"
         }
         if last != nil { out += "</trkseg>\n" }
@@ -69,18 +84,20 @@ public enum Exporter {
 
     // MARK: CSV
 
-    /// One row per GPS fix. Compass is the latest reading, gravity the mean since the previous row.
+    /// One row per GPS fix, with heading and heel as displayed at that moment. `phone_heading_*`
+    /// is the uncorrected compass, gravity the mean since the previous row.
     static func csv(_ session: Session) -> String {
         let time = isoFormatter()
         var out = "timestamp_utc,unix_time,received_unix_time,latitude,longitude,altitude_m,h_accuracy_m,"
             + "sog_knots,sog_accuracy_knots,cog_deg,cog_accuracy_deg,"
+            + "heading_mag_deg,heading_true_deg,heel_deg,pitch_deg,"
             + "phone_heading_mag_deg,phone_heading_true_deg,phone_heading_accuracy_deg,"
             + "gravity_x,gravity_y,gravity_z\n"
-        var heading: Heading?
+        var state = InstrumentState()
         var sum = [0.0, 0.0, 0.0], n = 0.0
         for record in session.records {
+            state.apply(record)
             switch record {
-            case .heading(let h): heading = h
             case .motion(let m) where m.g.count == 3:
                 for i in 0..<3 { sum[i] += m.g[i] }
                 n += 1
@@ -90,7 +107,9 @@ public enum Exporter {
                            num(f.alt, 1), num(f.hAcc, 1),
                            num(f.sog.map { $0 * k }, 2), num(f.sogAcc.map { $0 * k }, 2),
                            num(f.cog, 1), num(f.cogAcc, 1),
-                           num(heading?.mag, 1), num(heading?.tru, 1), num(heading?.acc, 1)]
+                           num(state.headingMagnetic(at: f.rx), 1), num(state.headingTrue(at: f.rx), 1),
+                           num(state.heel(at: f.rx), 1), num(state.pitch(at: f.rx), 1),
+                           num(state.heading?.mag, 1), num(state.heading?.tru, 1), num(state.heading?.acc, 1)]
                 row += sum.map { n > 0 ? num($0 / n, 4) : "" }
                 out += row.joined(separator: ",") + "\n"
                 sum = [0, 0, 0]; n = 0
@@ -102,10 +121,17 @@ public enum Exporter {
 
     // MARK: JSON
 
-    /// Everything that was recorded, including full-rate motion.
+    /// `track` holds the calculated readings per fix; the rest is everything that was recorded,
+    /// including full-rate motion.
     static func json(_ session: Session) throws -> Data {
+        struct Point: Encodable {
+            var t, lat, lon: Double
+            var sogKnots, cog, headingMagnetic, headingTrue, heel, pitch: Double?
+        }
         struct Document: Encodable {
             var header: SessionHeader
+            var track: [Point] = []
+            var calibrations: [Calibration] = []
             var fixes: [Fix] = []
             var headings: [Heading] = []
             var motion: [Motion] = []
@@ -119,7 +145,14 @@ public enum Exporter {
             case .heading(let v): doc.headings.append(v)
             case .motion(let v): doc.motion.append(v)
             case .event(let v): doc.events.append(v)
+            case .calibration(let v): doc.calibrations.append(v)
             }
+        }
+        func r(_ v: Double?) -> Double? { v.map { ($0 * 100).rounded() / 100 } }
+        doc.track = readings(session).map { f, s in
+            Point(t: f.t, lat: f.lat, lon: f.lon, sogKnots: r(s.sogKnots(at: f.rx)), cog: r(f.cog),
+                  headingMagnetic: r(s.headingMagnetic(at: f.rx)), headingTrue: r(s.headingTrue(at: f.rx)),
+                  heel: r(s.heel(at: f.rx)), pitch: r(s.pitch(at: f.rx)))
         }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]

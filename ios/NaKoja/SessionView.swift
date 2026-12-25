@@ -17,30 +17,30 @@ struct SessionView: View {
     struct SharedFile: Identifiable { let url: URL; var id: URL { url } }
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 20) {
+        VStack(spacing: 8) {
+            HStack {
                 TextField("Name", text: $name)
                     .textFieldStyle(.roundedBorder).submitLabel(.done)
                     .onSubmit { Task { await library.rename(id, to: name) } }
-                    .disabled(replay == nil)
-                HStack {
+                Menu("Export", systemImage: "square.and.arrow.up") {
                     ForEach(ExportFormat.allCases, id: \.self) { format in
-                        Button("Export \(format.rawValue.uppercased())") { export(format) }
+                        Button(format.rawValue.uppercased()) { export(format) }
                     }
                 }
-                .buttonStyle(.bordered).disabled(exporting || replay == nil)
-                if let replay {
-                    SensorStatus(state: replay.state, now: replay.now)
-                    Readouts(state: replay.state, now: replay.now, elapsed: replay.position)
-                    controls(replay)
-                } else if failed {
-                    Text("This recording could not be read.").foregroundStyle(.orange)
-                } else {
-                    ProgressView("Loading")
-                }
+                .buttonStyle(.bordered).disabled(exporting)
             }
-            .padding()
+            .disabled(replay == nil)
+            if let replay {
+                Instruments(state: replay.state, now: replay.now)
+                controls(replay)
+            } else if failed {
+                ContentUnavailableView("This recording could not be read", systemImage: "exclamationmark.triangle")
+            } else {
+                ProgressView("Loading").frame(maxHeight: .infinity)
+            }
         }
+        .padding(.horizontal, 8)
+        .ignoresSafeArea(.keyboard)
         .navigationTitle("Replay").navigationBarTitleDisplayMode(.inline)
         .task {
             guard replay == nil else { return }
@@ -77,6 +77,7 @@ struct SessionView: View {
                     playing.toggle()
                 }
                 .buttonStyle(.borderedProminent)
+                Text(Format.duration(replay.position)).font(.headline).monospacedDigit()
                 Picker("Speed", selection: $speed) {
                     ForEach([1.0, 10, 60], id: \.self) { Text("\(Int($0))×").tag($0) }
                 }

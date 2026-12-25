@@ -99,6 +99,7 @@ public enum LogRecord: Codable, Equatable, Sendable {
     case motion(Motion)
     case heading(Heading)
     case event(Event)
+    case calibration(Calibration)
 
     private enum Key: String, CodingKey { case k }
 
@@ -110,6 +111,7 @@ public enum LogRecord: Codable, Equatable, Sendable {
         case "motion": self = .motion(try Motion(from: decoder))
         case "heading": self = .heading(try Heading(from: decoder))
         case "event": self = .event(try Event(from: decoder))
+        case "calibration": self = .calibration(try Calibration(from: decoder))
         case let other:
             throw DecodingError.dataCorruptedError(forKey: .k, in: c, debugDescription: "Unknown kind \(other)")
         }
@@ -123,6 +125,7 @@ public enum LogRecord: Codable, Equatable, Sendable {
         case .motion(let v): try c.encode("motion", forKey: .k); try v.encode(to: encoder)
         case .heading(let v): try c.encode("heading", forKey: .k); try v.encode(to: encoder)
         case .event(let v): try c.encode("event", forKey: .k); try v.encode(to: encoder)
+        case .calibration(let v): try c.encode("calibration", forKey: .k); try v.encode(to: encoder)
         }
     }
 
@@ -134,6 +137,7 @@ public enum LogRecord: Codable, Equatable, Sendable {
         case .motion(let v): return v.t
         case .heading(let v): return v.t
         case .event(let v): return v.t
+        case .calibration(let v): return v.t
         }
     }
 }

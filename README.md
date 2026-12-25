@@ -2,10 +2,12 @@
 
 A sailing instrument and race recorder for iPhone. **Not for safety-critical navigation.**
 
-**V1 (this version):** records GPS, compass and motion; shows SOG, COG, distance and time;
-replays recordings; exports GPX, CSV and JSON.
-**V2:** heel, heading, mounting calibration, large instrument display.
+**V1:** records GPS, compass and motion; replays recordings; exports GPX, CSV and JSON.
+
+**V2 (this version):** portrait instrument screen with heading, speed and heel; calibration.
+
 **V3:** start line pings, distance and time to line, countdown, OCS.
+
 **V4:** analytics.
 
 ## Install on your iPhone (free Apple ID)
@@ -21,6 +23,16 @@ replays recordings; exports GPX, CSV and JSON.
 With a free Apple ID the app stops opening after 7 days. Press Run again to renew it.
 Recordings are kept as long as you don't delete the app.
 
+## Set up on the boat
+
+Mount the phone upright, screen facing aft, away from magnets (including MagSafe mounts), speakers
+and steel. Then open the menu > Calibrate:
+
+1. **Heel:** boat upright, crew centred, press Set zero heel. Redo it whenever the phone is remounted.
+2. **Heading:** motor straight above 2 knots with little wind or current, then Match heading to COG.
+
+Heel is positive to starboard in exports. Bearings are true unless you choose magnetic in the menu.
+
 ## Layout
 
 - `Core/`: Swift with no Apple UI or sensor code: file format, readings, replay, export. Runs on Linux too.
@@ -32,10 +44,10 @@ Recordings are kept as long as you don't delete the app.
 ## Recording format (`.nkj`)
 
 One JSON object per line, appended as it happens, so a crash loses about a second. `k` is the kind:
-`header`, `fix`, `motion`, `heading`, `event`. Times are Unix seconds, speeds m/s, angles degrees.
+`header`, `calibration`, `fix`, `motion`, `heading`, `event`. Times are Unix seconds, speeds m/s, angles degrees.
 Motion is in the phone's axes, so heel can be calculated later from V1 recordings.
 See `Core/Sources/NaKojaCore/Records.swift`.
 
-In the CSV, `phone_heading_*` is where the phone points, not the boat; boat heading arrives in V2.
+In the CSV, `heading_*` is the boat; `phone_heading_*` is the phone's own uncorrected compass.
 
 Recordings are private and this repository is public, so `.gitignore` excludes them.

@@ -44,7 +44,8 @@ final class Library {
 struct RacesView: View {
     let library: Library
     let recorder: Recorder
-    @Binding var path: [UUID]
+    @State var path: [UUID]
+    @Environment(\.dismiss) private var dismiss
     @State private var deleting: SessionSummary?
 
     var body: some View {
@@ -70,7 +71,10 @@ struct RacesView: View {
             }
             .navigationTitle("Races")
             .toolbar {
-                Button("Add demo") { Task { await library.addDemo(); await reload() } }
+                ToolbarItem(placement: .topBarLeading) { Button("Close") { dismiss() } }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Add demo") { Task { await library.addDemo(); await reload() } }
+                }
             }
             .navigationDestination(for: UUID.self) { SessionView(id: $0, library: library) }
             .onAppear { Task { await reload() } }

@@ -2,9 +2,24 @@ import Foundation
 
 /// A made-up upwind beat, for trying the app and its replay without going sailing.
 public enum DemoSession {
+    static let variation = 1.0
+
+    /// Attitude of a vertical phone facing aft, reference axes north, west, up.
+    static func quaternion(heading h: Double, heel: Double) -> [Double] {
+        // Facing north, then turned by -h about up, then heeled about the phone's own z axis.
+        func times(_ a: [Double], _ b: [Double]) -> [Double] {
+            [a[0] * b[0] - a[1] * b[1] - a[2] * b[2] - a[3] * b[3],
+             a[0] * b[1] + a[1] * b[0] + a[2] * b[3] - a[3] * b[2],
+             a[0] * b[2] - a[1] * b[3] + a[2] * b[0] + a[3] * b[1],
+             a[0] * b[3] + a[1] * b[2] - a[2] * b[1] + a[3] * b[0]]
+        }
+        let turned = times([cos(h / 2), 0, 0, -sin(h / 2)], [0.5, 0.5, -0.5, -0.5])
+        return times(turned, [cos(heel / 2), 0, 0, -sin(heel / 2)])
+    }
+
     public static func make(startedAt: Double, minutes: Double = 10) -> Session {
         let header = SessionHeader(name: "Demo beat", startedAt: startedAt, device: "Simulated", appVersion: "demo")
-        var records: [LogRecord] = []
+        var records: [LogRecord] = [.calibration(Calibration(t: startedAt, level: [0, -1, 0]))]
         var lat = 50.74, lon = -1.38
         for second in 0..<Int(minutes * 60) {
             let t = startedAt + Double(second)
@@ -16,10 +31,13 @@ public enum DemoSession {
             // Starboard tack: wind from the right, so the boat heels left (negative).
             let steadyHeel = 18.0 + 3 * sin(t / 5)
             let heel = (starboardTack ? -1.0 : 1.0) * steadyHeel * (1 - exp(-sinceTack / 4)) * .pi / 180
+            // Leeway: the bow points 4° closer to the wind than the boat moves.
+            let magnetic = (starboardTack ? cog + 4 : cog - 4) - variation
+            let q = quaternion(heading: magnetic * .pi / 180, heel: heel)
             for i in 0..<10 {
-                records.append(.motion(Motion(t: t + Double(i) / 10, g: [sin(heel), -cos(heel), 0])))
+                records.append(.motion(Motion(t: t + Double(i) / 10, g: [sin(heel), -cos(heel), 0], q: q)))
             }
-            records.append(.heading(Heading(t: t + 0.9, mag: cog, tru: cog, acc: 5)))
+            records.append(.heading(Heading(t: t + 0.9, mag: magnetic, tru: magnetic + variation, acc: 5)))
             lat += sog * cos(cog * .pi / 180) / 111_195
             lon += sog * sin(cog * .pi / 180) / (111_195 * cos(lat * .pi / 180))
             records.append(.fix(Fix(t: t + 0.3, rx: t + 0.95, lat: lat, lon: lon, hAcc: 4, alt: 1,

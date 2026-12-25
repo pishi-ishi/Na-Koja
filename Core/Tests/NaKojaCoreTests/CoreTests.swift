@@ -147,7 +147,137 @@ final class CoreTests: XCTestCase {
         XCTAssertTrue(replay.state.isStopped)
     }
 
+    // MARK: Heel and heading
+
+    func state(_ g: [Double], q: [Double]? = nil, _ c: Calibration = Calibration(), variation: Double = 0) -> InstrumentState {
+        var s = InstrumentState(calibration: c)
+        s.apply(.heading(Heading(t: t0, mag: 10, tru: 10 + variation, acc: 5)))
+        s.apply(.motion(Motion(t: t0, g: g, q: q)))
+        return s
+    }
+    let d = Double.pi / 180
+
+    func testHeelSign() {
+        // Seen from the helm, right edge down means heeled to starboard. Phone x points right.
+        XCTAssertEqual(state([sin(20 * d), -cos(20 * d), 0]).heel(at: t0)!, 20, accuracy: 1e-6)
+        XCTAssertEqual(state([-sin(20 * d), -cos(20 * d), 0]).heel(at: t0)!, -20, accuracy: 1e-6)
+        XCTAssertNil(state([0, -1, 0]).heel(at: t0 + 5), "stale")
+    }
+
+    func testHeelIsRightForACrookedLeaningMount() throws {
+        // Mount leans back 25° and sits 7° crooked; the boat then heels 20° about its own axis.
+        let down = Vec(sin(7 * d) * cos(25 * d), -cos(7 * d) * cos(25 * d), -sin(25 * d))
+        let level = try XCTUnwrap(Calibration.level(from: [down.array, down.array]))
+        let axes = try XCTUnwrap(BoatAxes(down: down))
+        let heeled = axes.down * cos(20 * d) + axes.starboard * sin(20 * d)
+        let c = Calibration(level: level)
+        XCTAssertEqual(state(down.array, c).heel(at: t0)!, 0, accuracy: 1e-6)
+        XCTAssertEqual(state(heeled.array, c).heel(at: t0)!, 20, accuracy: 1e-6)
+        XCTAssertEqual(state(heeled.array, c).pitch(at: t0)!, 0, accuracy: 1e-6)
+        // Bow up: gravity moves towards the stern.
+        let bowUp = axes.down * cos(5 * d) - axes.forward * sin(5 * d)
+        XCTAssertEqual(state(bowUp.array, c).pitch(at: t0)!, 5, accuracy: 1e-6)
+    }
+
+    func testFlatPhoneCannotBeCalibrated() {
+        XCTAssertNil(Calibration.level(from: [[0, 0, -1]]))
+        XCTAssertNil(Calibration.level(from: []))
+    }
+
+    func testHeadingFromKnownAttitudes() {
+        // Worked out by hand: screen south, back north. Phone x = east, y = up, z = south.
+        let north = [0.5, 0.5, -0.5, -0.5]
+        XCTAssertEqual(Vec(1, 0, 0).rotated(by: north), Vec(0, -1, 0))
+        XCTAssertEqual(Vec(0, 1, 0).rotated(by: north), Vec(0, 0, 1))
+        XCTAssertEqual(abs(Angle.difference(0, state([0, -1, 0], q: north).headingMagnetic(at: t0)!)), 0, accuracy: 1e-6)
+        // Phone x = north, y = up, so z (screen) = east and the back faces west.
+        let h = 0.5.squareRoot()
+        let west = [h, h, 0, 0]
+        XCTAssertEqual(Vec(0, 1, 0).rotated(by: west).z, 1, accuracy: 1e-9)
+        XCTAssertEqual(state([0, -1, 0], q: west).headingMagnetic(at: t0)!, 270, accuracy: 1e-6)
+    }
+
+    func testHeadingDoesNotChangeWithHeel() {
+        for heading in stride(from: 0.0, to: 360, by: 15) {
+            for heel in [-35.0, 0, 35] {
+                let q = DemoSession.quaternion(heading: heading * d, heel: heel * d)
+                let s = state([sin(heel * d), -cos(heel * d), 0], q: q)
+                XCTAssertEqual(Angle.difference(heading, s.headingMagnetic(at: t0)!), 0, accuracy: 1e-6)
+                XCTAssertEqual(s.heel(at: t0)!, heel, accuracy: 1e-6)
+            }
+        }
+    }
+
+    func testVariationAndOffset() {
+        let q = DemoSession.quaternion(heading: 350 * d, heel: 0)
+        let s = state([0, -1, 0], q: q, Calibration(headingOffset: 3), variation: 12.7)
+        XCTAssertEqual(s.headingMagnetic(at: t0)!, 353, accuracy: 1e-6)
+        XCTAssertEqual(s.headingTrue(at: t0)!, 5.7, accuracy: 1e-6)
+    }
+
+    func testMatchingCOG() throws {
+        let q = DemoSession.quaternion(heading: 350 * d, heel: 0)
+        var s = state([0, -1, 0], q: q, Calibration(headingOffset: 3), variation: 12)
+        XCTAssertNil(s.headingOffsetMatchingCOG(at: t0), "needs speed")
+        s.apply(.fix(fix(0, cog: 10)))
+        let offset = try XCTUnwrap(s.headingOffsetMatchingCOG(at: t0 + 0.5))
+        XCTAssertEqual(offset, 8, accuracy: 1e-6)
+        s.apply(.calibration(Calibration(headingOffset: offset)))
+        s.apply(.motion(Motion(t: t0 + 0.1, g: [0, -1, 0], q: q)))
+        XCTAssertEqual(s.headingTrue(at: t0 + 0.5)!, 10, accuracy: 1e-6)
+    }
+
+    func testAttitudeThatContradictsGravityShowsNoHeading() {
+        XCTAssertNil(state([0, 1, 0], q: [0.5, 0.5, -0.5, -0.5]).headingMagnetic(at: t0))
+    }
+
+    func testSmoothingAcrossNorth() {
+        var s = InstrumentState()
+        for i in 0..<100 {
+            let q = DemoSession.quaternion(heading: (i % 2 == 0 ? 358 : 2) * d, heel: 0)
+            s.apply(.motion(Motion(t: t0 + Double(i) / 10, g: [0, -1, 0], q: q)))
+        }
+        XCTAssertEqual(Angle.difference(0, s.headingMagnetic(at: t0 + 10)!), 0, accuracy: 0.5)
+    }
+
+    func testReplayAppliesMidRaceCalibrationWhenItHappened() {
+        var demo = DemoSession.make(startedAt: t0, minutes: 1)
+        let i = demo.records.firstIndex { $0.arrival >= t0 + 30 }!
+        demo.records.insert(.calibration(Calibration(t: t0 + 30, level: [0, -1, 0], levelledAt: t0 - 99, headingOffset: 5)), at: i)
+        var replay = Replay(demo)
+        replay.seek(to: 20)
+        XCTAssertEqual(replay.state.headingTrue(at: replay.now)!, 319, accuracy: 0.01)
+        replay.seek(to: 40)
+        XCTAssertEqual(replay.state.headingTrue(at: replay.now)!, 324, accuracy: 0.01)
+    }
+
+    func testV1RecordingStillGivesHeel() throws {
+        var old = DemoSession.make(startedAt: t0, minutes: 1)
+        old.records.removeAll { if case .calibration = $0 { return true } else { return false } }
+        var replay = Replay(old)
+        replay.seek(to: 40)
+        XCTAssertEqual(try XCTUnwrap(replay.state.heel(at: replay.now)), -18, accuracy: 4)
+        XCTAssertNil(replay.state.calibration.level)
+    }
+
     // MARK: Export
+
+    func testExportsAgreeOnHeelAndHeading() throws {
+        let demo = DemoSession.make(startedAt: t0, minutes: 1)
+        let rows = Exporter.csv(demo).split(separator: "\n").map { $0.split(separator: ",", omittingEmptySubsequences: false).map(String.init) }
+        func cell(_ name: String) -> String { rows[50][rows[0].firstIndex(of: name)!] }
+        XCTAssertEqual(cell("heading_true_deg"), "319.0")
+        XCTAssertEqual(cell("heading_mag_deg"), "318.0")
+        XCTAssertEqual(Double(cell("heel_deg"))!, -18, accuracy: 4)
+        let points = Exporter.gpx(demo).components(separatedBy: "<trkpt")
+        XCTAssertTrue(points[50].contains("<gpxtpx:bearing>319.0</gpxtpx:bearing>"))
+        XCTAssertTrue(points[50].contains("<nk:heel>\(cell("heel_deg"))</nk:heel>"))
+        let o = try XCTUnwrap(JSONSerialization.jsonObject(with: Exporter.json(demo)) as? [String: Any])
+        let p = try XCTUnwrap((o["track"] as? [[String: Any]])?[49])
+        XCTAssertEqual(p["heel"] as! Double, Double(cell("heel_deg"))!, accuracy: 0.051)
+        XCTAssertEqual(p["headingTrue"] as! Double, 319, accuracy: 0.01)
+    }
+
 
     func testGPX() throws {
         let s = Session(header: header("Fish & <Chips>\u{1}"), records: [

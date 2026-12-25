@@ -19,17 +19,53 @@ public struct InstrumentState: Equatable, Sendable {
     public private(set) var fixCount = 0
     public private(set) var motionCount = 0
     public private(set) var isStopped = false
+    public private(set) var calibration: Calibration
     private var anchor: Fix?
+    private var axes: BoatAxes
+    private var gravity: Vec?
+    /// Bow direction as north, west, up.
+    private var bow: Vec?
 
-    public init() {}
+    /// Time constant that takes waves and vibration out of heel and heading.
+    static let smoothing = 1.0
+
+    public init(calibration: Calibration = Calibration()) {
+        self.calibration = calibration
+        axes = Self.axes(for: calibration)
+    }
+
+    private static func axes(for c: Calibration) -> BoatAxes {
+        c.level.flatMap(Vec.init).flatMap(BoatAxes.init(down:)) ?? .upright
+    }
 
     public mutating func apply(_ record: LogRecord) {
         switch record {
         case .header: break
         case .fix(let f): apply(f)
-        case .motion(let m): motion = m; motionCount += 1
+        case .motion(let m): apply(m)
         case .heading(let h): heading = h
         case .event(let e): if e.type == Event.stop { isStopped = true }
+        case .calibration(let c):
+            calibration = c
+            axes = Self.axes(for: c)
+            bow = nil
+        }
+    }
+
+    private mutating func apply(_ m: Motion) {
+        let dt = motion.map { m.t - $0.t } ?? .infinity
+        motion = m
+        motionCount += 1
+        guard let g = Vec(m.g) else { return }
+        // After a gap, start afresh instead of blending with an old reading.
+        let weight = (0...2).contains(dt) ? 1 - exp(-dt / Self.smoothing) : 1
+        func blend(_ old: Vec?, _ new: Vec) -> Vec { old.map { $0 + (new - $0) * weight } ?? new }
+        gravity = blend(gravity, g)
+        // The attitude must agree with gravity; if not, show no heading rather than a wrong one.
+        if let q = m.q, q.count == 4, g.rotated(by: q).z < -0.9 {
+            bow = blend(bow, axes.forward.rotated(by: q))
+        } else {
+            bow = nil
         }
     }
 
@@ -57,6 +93,45 @@ public struct InstrumentState: Equatable, Sendable {
 
     public func isMotionLive(at now: Double) -> Bool {
         motion.map { now - $0.t <= Self.staleAfter } ?? false
+    }
+
+    /// Degrees, positive to starboard.
+    public func heel(at now: Double) -> Double? {
+        guard isMotionLive(at: now), let gravity else { return nil }
+        return atan2(gravity.dot(axes.starboard), gravity.dot(axes.down)) * Angle.degrees
+    }
+
+    /// Degrees, positive bow up.
+    public func pitch(at now: Double) -> Double? {
+        guard isMotionLive(at: now), let g = gravity?.unit else { return nil }
+        return -asin(min(1, max(-1, g.dot(axes.forward)))) * Angle.degrees
+    }
+
+    /// Where the bow points, relative to magnetic north.
+    public func headingMagnetic(at now: Double) -> Double? {
+        guard isMotionLive(at: now), let bow else { return nil }
+        return Angle.normalized(atan2(-bow.y, bow.x) * Angle.degrees + calibration.headingOffset)
+    }
+
+    /// Nil until the phone has worked out the local magnetic variation.
+    public func headingTrue(at now: Double) -> Double? {
+        guard let m = headingMagnetic(at: now), let variation else { return nil }
+        return Angle.normalized(m + variation)
+    }
+
+    /// True minus magnetic north, degrees.
+    public var variation: Double? { heading.flatMap { h in h.tru.map { Angle.difference(h.mag, $0) } } }
+
+    public func cogMagnetic(at now: Double) -> Double? {
+        guard let cog = cog(at: now), let variation else { return nil }
+        return Angle.normalized(cog - variation)
+    }
+
+    /// Compass offset that would make heading equal COG. Only right when moving straight
+    /// ahead with no leeway or current, so it needs a definite speed.
+    public func headingOffsetMatchingCOG(at now: Double) -> Double? {
+        guard let sog = sogKnots(at: now), sog >= 2, let cog = cog(at: now), let heading = headingTrue(at: now) else { return nil }
+        return Angle.difference(0, calibration.headingOffset + Angle.difference(heading, cog))
     }
 
     private func currentFix(at now: Double) -> Fix? {

@@ -7,7 +7,9 @@ import UIKit
 /// Reads the phone's sensors, keeps the live readings and writes the recording.
 @MainActor @Observable
 final class Recorder: NSObject {
-    private(set) var state = InstrumentState()
+    /// Not observed: it changes ten times a second and the screen reads it on its own clock.
+    @ObservationIgnored private(set) var state: InstrumentState
+    private(set) var calibration: Calibration
     private(set) var recording: SessionHeader?
     private(set) var isSaving = false
     private(set) var problem: String?
@@ -23,10 +25,18 @@ final class Recorder: NSObject {
     @ObservationIgnored private var file: RecordingFile?
     @ObservationIgnored private var sensorsOn = false
 
+    /// Gravity readings being averaged while the crew sets zero heel.
+    @ObservationIgnored private var levelSamples: [[Double]]?
+
     private static let motionHz = 10.0
+    private static let calibrationKey = "calibration"
 
     init(store: SessionStore) {
         self.store = store
+        let saved = UserDefaults.standard.data(forKey: Self.calibrationKey)
+            .flatMap { try? JSONDecoder().decode(Calibration.self, from: $0) } ?? Calibration()
+        calibration = saved
+        state = InstrumentState(calibration: saved)
         super.init()
         location.delegate = self
         location.desiredAccuracy = kCLLocationAccuracyBestForNavigation
@@ -77,8 +87,34 @@ final class Recorder: NSObject {
 
     private func receive(_ record: LogRecord) {
         if case .fix(let f) = record, !gate.accepts(f) { return }
+        if case .motion(let m) = record { levelSamples?.append(m.g) }
         state.apply(record)
         file?.append(record)
+    }
+
+    // MARK: Calibration
+
+    /// Averages five seconds with the boat upright. False if that gave nothing usable.
+    func setLevel() async -> Bool {
+        levelSamples = []
+        try? await Task.sleep(for: .seconds(5))
+        let level = Calibration.level(from: levelSamples ?? [])
+        levelSamples = nil
+        guard let level else { return false }
+        save(Calibration(t: Self.now, level: level, levelledAt: Self.now, headingOffset: calibration.headingOffset))
+        return true
+    }
+
+    func setHeadingOffset(_ offset: Double) {
+        save(Calibration(t: Self.now, level: calibration.level, levelledAt: calibration.levelledAt,
+                         headingOffset: offset))
+    }
+
+    private func save(_ c: Calibration) {
+        calibration = c
+        UserDefaults.standard.set(try? JSONEncoder().encode(c), forKey: Self.calibrationKey)
+        // Written into the recording too, so replay and export switch at the same moment.
+        receive(.calibration(c))
     }
 
     // MARK: Recording
@@ -97,7 +133,10 @@ final class Recorder: NSObject {
             return
         }
         problem = nil
-        state = InstrumentState()
+        state = InstrumentState(calibration: calibration)
+        var inUse = calibration
+        inUse.t = header.startedAt
+        file?.append(.calibration(inUse))
         gate = FixGate(startedAt: header.startedAt)
         recording = header
         startSensors()

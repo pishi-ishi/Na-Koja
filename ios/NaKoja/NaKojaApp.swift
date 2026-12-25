@@ -5,11 +5,9 @@ import NaKojaCore
 struct NaKojaApp: App {
     @State private var recorder: Recorder
     @State private var library: Library
-    @State private var tab = Tab.record
-    @State private var path: [UUID] = []
+    @State private var sheet: MainView.Sheet?
+    @AppStorage(Setting.night) private var night = false
     @Environment(\.scenePhase) private var phase
-
-    enum Tab { case record, races }
 
     init() {
         do {
@@ -24,13 +22,8 @@ struct NaKojaApp: App {
 
     var body: some Scene {
         WindowGroup {
-            TabView(selection: $tab) {
-                RecordView(recorder: recorder)
-                    .tabItem { Label("Record", systemImage: "record.circle") }.tag(Tab.record)
-                RacesView(library: library, recorder: recorder, path: $path)
-                    .tabItem { Label("Races", systemImage: "list.bullet") }.tag(Tab.races)
-            }
-            .preferredColorScheme(.dark)
+            MainView(recorder: recorder, library: library, sheet: $sheet)
+            .preferredColorScheme(night ? .dark : .light)
             .onChange(of: phase, initial: true) { _, phase in
                 switch phase {
                 case .active: recorder.startSensors()
@@ -41,7 +34,7 @@ struct NaKojaApp: App {
             #if DEBUG
             .task {
                 guard ProcessInfo.processInfo.arguments.contains("-smokeTest") else { return }
-                await SmokeTest.run(recorder: recorder, library: library) { id in tab = .races; path = [id] }
+                await SmokeTest.run(recorder: recorder, library: library) { sheet = $0; night = $1 }
             }
             #endif
         }
