@@ -23,6 +23,13 @@ A sailing instrument and race recorder for iPhone. **Not for safety-critical nav
 With a free Apple ID the app stops opening after 7 days. Press Run again to renew it.
 Recordings are kept as long as you don't delete the app.
 
+## Install without Xcode
+
+Every CI run builds an unsigned `NaKoja.ipa`: open the latest green run under Actions while signed
+in to GitHub, and download `NaKoja-iPhone-app`. A sideloading tool such as Sideloadly signs it with
+your Apple ID and installs it from Windows or an older Mac. The same 7-day limit applies.
+These tools are not made by Apple and ask for your Apple ID, so consider using a spare one.
+
 ## Set up on the boat
 
 Mount the phone upright, screen facing aft, away from magnets (including MagSafe mounts), speakers

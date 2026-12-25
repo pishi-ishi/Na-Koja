@@ -172,14 +172,20 @@ extension Recorder: CLLocationManagerDelegate {
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         let received = Self.now
         let fixes = locations.map { l in
-            // Core Location uses negative values for "unknown".
-            func known(_ v: Double, _ accuracy: Double) -> Double? { v >= 0 && accuracy >= 0 ? v : nil }
+            // Core Location uses negative values for "unknown". A reading without an accuracy is kept.
+            func known(_ v: Double) -> Double? { v >= 0 ? v : nil }
             return Fix(t: l.timestamp.timeIntervalSince1970, rx: received,
                        lat: l.coordinate.latitude, lon: l.coordinate.longitude, hAcc: l.horizontalAccuracy,
                        alt: l.verticalAccuracy > 0 ? l.altitude : nil,
-                       sog: known(l.speed, l.speedAccuracy), sogAcc: known(l.speedAccuracy, 0),
-                       cog: known(l.course, l.courseAccuracy), cogAcc: known(l.courseAccuracy, 0))
+                       sog: known(l.speed), sogAcc: known(l.speedAccuracy),
+                       cog: known(l.course), cogAcc: known(l.courseAccuracy))
         }
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-smokeTest"), let l = locations.last {
+            let raw = "speed \(l.speed) ±\(l.speedAccuracy), course \(l.course) ±\(l.courseAccuracy)"
+            try? Data(raw.utf8).write(to: .documentsDirectory.appending(path: "raw-location.txt"))
+        }
+        #endif
         MainActor.assumeIsolated { fixes.forEach { receive(.fix($0)) } }
     }
 

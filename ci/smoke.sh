@@ -25,11 +25,12 @@ for _ in $(seq 240); do
 done
 cp -R "$docs/." smoke/
 [ -e "$docs/smoke-done" ] || { echo "The app never finished"; exit 1; }
-python3 ci/check_exports.py smoke
+cat smoke/raw-location.txt || true; echo
 # Small copies in the log, so the screens can be reviewed without downloading the artifact.
 mkdir -p build/small
 for shot in smoke/*.png; do
   name=$(basename "$shot" .png)
-  sips -s format jpeg -s formatOptions 60 --resampleWidth 390 "$shot" --out "build/small/$name.jpg" >/dev/null
+  sips -s format jpeg -s formatOptions 45 --resampleWidth 390 "$shot" --out "build/small/$name.jpg" >/dev/null
   echo "SHOT $name $(base64 -i "build/small/$name.jpg" | tr -d '\n')"
 done
+python3 ci/check_exports.py smoke

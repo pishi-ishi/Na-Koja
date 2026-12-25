@@ -39,11 +39,15 @@ struct MainView: View {
             Button("Keep recording", role: .cancel) {}
         }
         .fullScreenCover(item: $sheet) { sheet in
-            switch sheet {
-            case .races: RacesView(library: library, recorder: recorder, path: [])
-            case .session(let id): RacesView(library: library, recorder: recorder, path: [id])
-            case .calibrate: CalibrationView(recorder: recorder)
+            Group {
+                switch sheet {
+                case .races: RacesView(library: library, recorder: recorder, path: [])
+                case .session(let id): RacesView(library: library, recorder: recorder, path: [id])
+                case .calibrate: CalibrationView(recorder: recorder)
+                }
             }
+            // A cover keeps the colours it opened with unless told itself.
+            .preferredColorScheme(night ? .dark : .light)
         }
     }
 

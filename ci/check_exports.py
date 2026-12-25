@@ -19,3 +19,8 @@ moved = (fixes[-1]["lat"] - fixes[0]["lat"]) * 60 * 1852
 seconds = fixes[-1]["t"] - fixes[0]["t"]
 print(f"moved {moved:.0f} m north in {seconds:.0f} s")
 assert 2 < moved / seconds < 4, "simulated boat moves at 3 m/s"
+speeds = [float(r["sog_knots"]) for r in rows if r["sog_knots"]]
+courses = [float(r["cog_deg"]) for r in rows if r["cog_deg"]]
+print(f"{len(speeds)} speeds, {len(courses)} courses, last: {speeds[-1:]} kn {courses[-1:]} deg")
+assert len(speeds) >= 10 and abs(speeds[-1] - 5.83) < 0.6, "3 m/s is 5.83 knots"
+assert len(courses) >= 10 and min(courses[-1], 360 - courses[-1]) < 5, "simulated boat goes north"
