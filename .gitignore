@@ -1,0 +1,10 @@
+.DS_Store
+.build/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+.swiftpm/
+# Recorded tracks are private: this repository is public.
+*.nkj
+*.gpx
+*.csv
