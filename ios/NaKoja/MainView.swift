@@ -9,7 +9,7 @@ struct MainView: View {
     @Binding var sheet: Sheet?
     @State private var confirmStop = false
     @AppStorage(Setting.night) private var night = false
-    @AppStorage(Setting.magnetic) private var magnetic = false
+    @AppStorage(Setting.magnetic) private var magnetic = Setting.magneticDefault
 
     enum Sheet: Identifiable, Hashable {
         case races, calibrate, session(UUID)

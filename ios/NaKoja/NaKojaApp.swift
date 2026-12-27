@@ -26,7 +26,11 @@ struct NaKojaApp: App {
             .preferredColorScheme(night ? .dark : .light)
             .onChange(of: phase, initial: true) { _, phase in
                 switch phase {
-                case .active: recorder.startSensors()
+                case .active:
+                    recorder.startSensors()
+                    // An instrument must stay readable, recording or not. iOS only honours
+                    // this while the app is on screen.
+                    UIApplication.shared.isIdleTimerDisabled = true
                 case .background: if !recorder.isRecording { recorder.stopSensors() }
                 default: break
                 }

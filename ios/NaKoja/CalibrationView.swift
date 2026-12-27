@@ -4,6 +4,7 @@ import SwiftUI
 struct CalibrationView: View {
     let recorder: Recorder
     @Environment(\.dismiss) private var dismiss
+    @AppStorage(Setting.magnetic) private var magnetic = Setting.magneticDefault
     @State private var measuring = false
     @State private var message: String?
 
@@ -31,8 +32,8 @@ struct CalibrationView: View {
                         Text("With the phone in its mount and the boat upright in flat water, crew centred. Takes 5 seconds. Redo it whenever the phone is remounted.")
                     }
                     Section {
-                        LabeledContent("Heading", value: bearing(state.headingTrue(at: now)))
-                        LabeledContent("COG", value: bearing(state.cog(at: now)))
+                        LabeledContent("Heading", value: bearing(magnetic ? state.headingMagnetic(at: now) : state.headingTrue(at: now)))
+                        LabeledContent("COG", value: bearing(magnetic ? state.cogMagnetic(at: now) : state.cog(at: now)))
                         let match = state.headingOffsetMatchingCOG(at: now)
                         Button("Match heading to COG") {
                             if let match { recorder.setHeadingOffset(match); message = "Heading now matches COG." }
@@ -55,5 +56,5 @@ struct CalibrationView: View {
         }
     }
 
-    private func bearing(_ v: Double?) -> String { v.map { Format.bearing($0) + "°T" } ?? "--" }
+    private func bearing(_ v: Double?) -> String { v.map { Format.bearing($0) + (magnetic ? "°M" : "°T") } ?? "--" }
 }

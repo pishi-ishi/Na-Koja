@@ -142,7 +142,6 @@ final class Recorder: NSObject {
         startSensors()
         location.allowsBackgroundLocationUpdates = true
         location.showsBackgroundLocationIndicator = true
-        UIApplication.shared.isIdleTimerDisabled = true
     }
 
     func stop() async {
@@ -151,7 +150,6 @@ final class Recorder: NSObject {
         self.file = nil
         isSaving = true
         location.allowsBackgroundLocationUpdates = false
-        UIApplication.shared.isIdleTimerDisabled = false
         await file.finish()
         recording = nil
         isSaving = false

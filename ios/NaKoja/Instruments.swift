@@ -5,13 +5,14 @@ import SwiftUI
 enum Setting {
     static let night = "night"
     static let magnetic = "magnetic"
+    static let magneticDefault = true
 }
 
 /// Three stacked boxes: heading, speed, heel. Used for both live sailing and replay.
 struct Instruments: View {
     let state: InstrumentState
     let now: Double
-    @AppStorage(Setting.magnetic) private var magnetic = false
+    @AppStorage(Setting.magnetic) private var magnetic = Setting.magneticDefault
 
     var body: some View {
         GeometryReader { geo in

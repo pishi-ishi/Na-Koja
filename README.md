@@ -38,7 +38,10 @@ and steel. Then open the menu > Calibrate:
 1. **Heel:** boat upright, crew centred, press Set zero heel. Redo it whenever the phone is remounted.
 2. **Heading:** motor straight above 2 knots with little wind or current, then Match heading to COG.
 
-Heel is positive to starboard in exports. Bearings are true unless you choose magnetic in the menu.
+Heel is positive to starboard in exports. Bearings on screen are magnetic unless you turn that off
+in the menu. Exports give heading both ways; COG in exports is always true.
+
+The screen stays on for as long as the app is open, recording or not.
 
 ## Layout
 
