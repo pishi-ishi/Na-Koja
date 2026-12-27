@@ -46,4 +46,39 @@ public enum DemoSession {
         records.append(.event(Event(t: startedAt + minutes * 60, type: Event.stop)))
         return Session(header: header, records: records)
     }
+
+    /// A made-up start: over early by about five metres, back behind the line, then away.
+    public static func start(startedAt: Double) -> Session {
+        let header = SessionHeader(name: "Demo start", startedAt: startedAt, device: "Simulated", appVersion: "demo")
+        let gun = startedAt + 60, step = 0.1
+        // Until second, true course, knots. Wind from the north, line east-west.
+        let legs = [(30.0, 90.0, 4.0), (62, 0, 5), (64, 90, 4), (80, 180, 4), (83, 90, 3), (120, 0, 5)]
+        var phone = GeoPoint(lat: 50.74, lon: -1.38), path: [(t: Double, p: GeoPoint, cog: Double, sog: Double)] = []
+        for i in 0..<1200 {
+            let s = Double(i) * step
+            let leg = legs.first { s < $0.0 }!
+            path.append((startedAt + s, phone, leg.1, leg.2 / Units.knotsPerMps))
+            phone = phone.moved(leg.2 / Units.knotsPerMps * step, towards: leg.1)
+        }
+        // Lay the line five metres behind where the bow is at the gun.
+        let atGun = path[600].p.moved(Calibration.defaultBowAhead - 5, towards: 0)
+        let setup = StartSetup(t: startedAt, pin: atGun.moved(60, towards: 270), boat: atGun.moved(40, towards: 90), gun: gun)
+        var records: [LogRecord] = [
+            .calibration(Calibration(t: startedAt, level: [0, -1, 0])),
+            .start(setup),
+            .heading(Heading(t: startedAt, mag: 0, tru: variation, acc: 5)),
+        ]
+        for (i, s) in path.enumerated() {
+            let heel = s.cog == 180 ? 0.0 : 12 * Double.pi / 180
+            records.append(.motion(Motion(t: s.t, g: [sin(heel), -cos(heel), 0],
+                                          q: quaternion(heading: (s.cog - variation) * .pi / 180, heel: heel))))
+            // Fixes arrive 0.6 s after they were true.
+            if i % 10 == 6 {
+                let f = path[i - 6]
+                records.append(.fix(Fix(t: f.t, rx: s.t, lat: f.p.lat, lon: f.p.lon, hAcc: 4, sog: f.sog, sogAcc: 0.2, cog: f.cog, cogAcc: 4)))
+            }
+        }
+        records.append(.event(Event(t: startedAt + 120, type: Event.stop)))
+        return Session(header: header, records: records)
+    }
 }

@@ -279,6 +279,175 @@ final class CoreTests: XCTestCase {
         XCTAssertNil(replay.state.calibration.level)
     }
 
+    // MARK: Start line
+
+    let pin = GeoPoint(lat: 50, lon: -1)
+    /// Line runs 100 m east from the pin, so the course is to the north.
+    func setup(gun: Double? = nil) -> StartSetup { StartSetup(t: t0, pin: pin, boat: pin.moved(100, towards: 90), gun: gun) }
+
+    /// A phone at `north`, `east` metres from the pin, bow towards `heading`, moving at `sog` m/s over `cog`.
+    func onWater(north: Double, east: Double = 50, heading: Double = 0, sog: Double = 0, cog: Double = 0,
+                 _ s: StartSetup, at t: Double = 0, latency: Double = 0) -> InstrumentState {
+        var state = InstrumentState(calibration: Calibration(bowAhead: 5, phoneToStarboard: 0), start: s)
+        let p = pin.moved(north, towards: 0).moved(east, towards: 90)
+        state.apply(.heading(Heading(t: t0 + t, mag: 0, tru: 0, acc: 5)))
+        state.apply(.motion(Motion(t: t0 + t, g: [0, -1, 0], q: DemoSession.quaternion(heading: heading * d, heel: 0))))
+        state.apply(.fix(Fix(t: t0 + t - latency, rx: t0 + t, lat: p.lat, lon: p.lon, hAcc: 4, sog: sog, sogAcc: 0.1, cog: cog)))
+        return state
+    }
+
+    func testDistanceIsFromTheBow() {
+        XCTAssertEqual(onWater(north: -20, setup()).lineReading(at: t0)!.distance, 15, accuracy: 0.01)
+        XCTAssertEqual(onWater(north: -3, setup()).lineReading(at: t0)!.distance, -2, accuracy: 0.01, "phone behind, bow over")
+        // Pointing away, the stern (2.32 m behind the phone) is nearest.
+        XCTAssertEqual(onWater(north: -20, heading: 180, setup()).lineReading(at: t0)!.distance, 17.68, accuracy: 0.01)
+        // Parallel to the line.
+        XCTAssertEqual(onWater(north: -20, heading: 90, setup()).lineReading(at: t0)!.distance, 20, accuracy: 0.01)
+    }
+
+    func testPhoneOffTheCentreline() {
+        var s = onWater(north: -20, heading: 90, setup())
+        s.apply(.calibration(Calibration(t: t0, bowAhead: 5, phoneToStarboard: 0.4)))
+        s.apply(.motion(Motion(t: t0 + 0.1, g: [0, -1, 0], q: DemoSession.quaternion(heading: 90 * d, heel: 0))))
+        // Heading east, starboard is south, so the centreline is nearer the line than the phone.
+        XCTAssertEqual(s.lineReading(at: t0 + 0.1)!.distance, 19.6, accuracy: 0.01)
+    }
+
+    func testCourseSideFollowsTheEndsForAnyWind() {
+        for wind in stride(from: 0.0, to: 360, by: 30) {
+            let line = StartLine(pin: pin, boat: pin.moved(100, towards: wind + 90))!
+            let middle = pin.moved(50, towards: wind + 90)
+            XCTAssertEqual(line.courseSide(middle.moved(10, towards: wind)), 10, accuracy: 0.01)
+            XCTAssertEqual(line.courseSide(middle.moved(10, towards: wind + 180)), -10, accuracy: 0.01)
+            XCTAssertEqual(line.closing(speed: 3, bearing: wind + 60), 1.5, accuracy: 1e-6)
+        }
+        XCTAssertNil(StartLine(pin: pin, boat: pin.moved(2, towards: 90)), "both ends in one place")
+        XCTAssertNil(StartLine(pin: pin, boat: nil))
+    }
+
+    func testBeyondTheEnds() {
+        XCTAssertNil(onWater(north: -20, setup()).lineReading(at: t0)!.beyond)
+        XCTAssertEqual(onWater(north: -20, east: -5, setup()).lineReading(at: t0)!.beyond, .pin)
+        XCTAssertEqual(onWater(north: -20, east: 105, setup()).lineReading(at: t0)!.beyond, .boat)
+    }
+
+    func testTimeToLineAndBurn() {
+        let s = onWater(north: -35, sog: 3, setup(gun: t0 + 25))
+        XCTAssertEqual(s.lineReading(at: t0)!.timeToLine!, 10, accuracy: 0.01)
+        XCTAssertEqual(s.timeToBurn(at: t0)!, 15, accuracy: 0.01)
+        XCTAssertNil(onWater(north: -35, heading: 90, sog: 3, cog: 90, setup()).lineReading(at: t0)!.timeToLine, "sailing along it")
+        XCTAssertNil(onWater(north: 5, sog: 3, setup()).lineReading(at: t0)!.timeToLine, "already over")
+    }
+
+    func testGPSDelayIsMadeUp() {
+        // The fix was true 0.8 s ago; at 3 m/s the boat is 2.4 m further on.
+        XCTAssertEqual(onWater(north: -20, sog: 3, setup(), latency: 0.8).lineReading(at: t0)!.distance, 12.6, accuracy: 0.01)
+    }
+
+    func testPing() throws {
+        let p = try XCTUnwrap(onWater(north: -20, StartSetup()).bowPosition(at: t0))
+        XCTAssertEqual(p.offset(from: pin).y, -15, accuracy: 0.01)
+        XCTAssertNil(InstrumentState().bowPosition(at: t0))
+        XCTAssertNil(onWater(north: -20, StartSetup()).bowPosition(at: t0 + 10), "stale")
+        // Stopped: averages out jitter.
+        var s = onWater(north: -20, StartSetup())
+        for i in 1...4 {
+            let j = pin.moved(i % 2 == 0 ? -18 : -22, towards: 0).moved(50, towards: 90)
+            s.apply(.motion(Motion(t: t0 + Double(i), g: [0, -1, 0], q: DemoSession.quaternion(heading: 0, heel: 0))))
+            s.apply(.fix(Fix(t: t0 + Double(i), rx: t0 + Double(i), lat: j.lat, lon: j.lon, hAcc: 4, sog: 0.1)))
+        }
+        XCTAssertEqual(try XCTUnwrap(s.bowPosition(at: t0 + 4)).offset(from: pin).y, -15, accuracy: 0.01)
+    }
+
+    func result(bowOverAtGun over: Double) -> StartResult? {
+        // Sailing north at 3 m/s; phone is 5 m behind the bow. Gun half way between fixes, fixes 0.6 s late.
+        let gun = t0 + 10.5
+        var s = InstrumentState(calibration: Calibration(bowAhead: 5, phoneToStarboard: 0), start: setup(gun: gun))
+        s.apply(.heading(Heading(t: t0, mag: 0, tru: 0, acc: 5)))
+        for i in 0..<130 {
+            let t = t0 + Double(i) / 10
+            s.apply(.motion(Motion(t: t, g: [0, -1, 0], q: DemoSession.quaternion(heading: 0, heel: 0))))
+            if t < gun { XCTAssertNil(s.startResult) }
+            if i % 10 == 6 {
+                let p = pin.moved(over - 5 + 3 * (t - 0.6 - gun), towards: 0).moved(50, towards: 90)
+                s.apply(.fix(Fix(t: t - 0.6, rx: t, lat: p.lat, lon: p.lon, hAcc: 4, sog: 3, cog: 0)))
+            }
+        }
+        return s.startResult
+    }
+
+    func testOCS() {
+        XCTAssertEqual(result(bowOverAtGun: 3), .ocs)
+        XCTAssertEqual(result(bowOverAtGun: 1), .close)
+        XCTAssertEqual(result(bowOverAtGun: -1), .close, "legal, but the GPS can't be sure")
+        XCTAssertEqual(result(bowOverAtGun: -3), .clear, "crossing after the gun is a good start")
+    }
+
+    func testDemoStartIsOCSAndReturns() {
+        var replay = Replay(DemoSession.start(startedAt: t0))
+        replay.seek(to: 59.9)
+        XCTAssertNil(replay.state.startResult)
+        replay.seek(to: 62)
+        XCTAssertEqual(replay.state.startResult, .ocs)
+        replay.seek(to: 66)
+        XCTAssertEqual(replay.state.startResult, .ocs, "still over")
+        XCTAssertLessThan(replay.state.lineReading(at: replay.now)!.distance, 0)
+        replay.seek(to: 80)
+        XCTAssertEqual(replay.state.startResult, .returned)
+        replay.seek(to: 119)
+        XCTAssertEqual(replay.state.startResult, .returned, "crossing again is the real start")
+    }
+
+    func testNoVerdictWithoutLineOrGPSAndAfterRestart() {
+        XCTAssertNil(onWater(north: 20, StartSetup(gun: t0 - 1)).startResult, "no line")
+        XCTAssertNil(onWater(north: 20, setup(gun: t0 - 60)).startResult, "app opened long after the gun")
+        var s = onWater(north: 20, setup(gun: t0 + 30))
+        s.apply(.motion(Motion(t: t0 + 30.1, g: [0, -1, 0])))
+        XCTAssertNil(s.startResult, "GPS lost")
+    }
+
+    func testRecallStartsAfresh() {
+        var s = onWater(north: 20, setup(gun: t0 - 1))
+        XCTAssertEqual(s.startResult, .ocs)
+        s.apply(.start(setup(gun: t0 + 300)))
+        XCTAssertNil(s.startResult)
+    }
+
+    func testSync() {
+        func synced(_ left: Double) -> Double { var s = setup(gun: t0 + left); s.syncToMinute(at: t0); return s.gun! - t0 }
+        XCTAssertEqual(synced(238), 240)
+        XCTAssertEqual(synced(245), 240)
+        XCTAssertEqual(synced(-5), -5, "not after the gun")
+    }
+
+    func testCues() {
+        var heard: [Int: StartCue] = [:]
+        var left = 300.02
+        while left > -3 {
+            let next = left - 0.05
+            if let c = StartCue.between(left, next) { XCTAssertNil(heard[Int(ceil(left)) - 1]); heard[Int(ceil(left)) - 1] = c }
+            left = next
+        }
+        XCTAssertEqual(heard[0], .gun)
+        XCTAssertEqual(Set(heard.filter { $0.value == .minute }.keys), [300, 240, 180, 120, 60])
+        XCTAssertEqual(Set(heard.filter { $0.value == .tick }.keys), Set(1...10).union([20, 30]))
+        XCTAssertNil(StartCue.between(70, 0), "a jump makes no late sound")
+    }
+
+    func testStartIsExported() throws {
+        let demo = DemoSession.start(startedAt: t0)
+        let gpx = Exporter.gpx(demo)
+        XCTAssertEqual(gpx.components(separatedBy: "<wpt ").count - 1, 2)
+        XCTAssertLessThan(gpx.range(of: "<wpt ")!.lowerBound, gpx.range(of: "<trk>")!.lowerBound)
+        let rows = Exporter.csv(demo).split(separator: "\n").map { $0.split(separator: ",", omittingEmptySubsequences: false).map(String.init) }
+        XCTAssertTrue(rows.allSatisfy { $0.count == rows[0].count })
+        XCTAssertEqual(rows[1][rows[0].firstIndex(of: "time_to_gun_s")!], "59.4")
+        XCTAssertFalse(rows[1][rows[0].firstIndex(of: "distance_to_line_m")!].isEmpty)
+        let store = try SessionStore(directory: dir)
+        try store.add(demo)
+        XCTAssertEqual(try store.load(demo.header.id), demo)
+    }
+
     // MARK: Export
 
     func testExportsAgreeOnHeelAndHeading() throws {

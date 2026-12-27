@@ -23,11 +23,13 @@ final class Library {
         await perform { try Exporter.write(try $0.load(id), as: format, to: directory) }
     }
     @discardableResult
-    func addDemo() async -> UUID? {
+    func addDemo() async -> (beat: UUID, start: UUID)? {
         await perform {
-            let demo = DemoSession.make(startedAt: Date().timeIntervalSince1970.rounded() - 600)
-            try $0.add(demo)
-            return demo.header.id
+            let now = Date().timeIntervalSince1970.rounded()
+            let start = DemoSession.start(startedAt: now - 120), beat = DemoSession.make(startedAt: now - 600)
+            try $0.add(beat)
+            try $0.add(start)
+            return (beat.header.id, start.header.id)
         }
     }
 

@@ -10,6 +10,8 @@ final class Recorder: NSObject {
     /// Not observed: it changes ten times a second and the screen reads it on its own clock.
     @ObservationIgnored private(set) var state: InstrumentState
     private(set) var calibration: Calibration
+    /// Set by the crew tapping an alert away; a new gun time clears it.
+    var dismissedResult: StartResult?
     private(set) var recording: SessionHeader?
     private(set) var isSaving = false
     private(set) var problem: String?
@@ -30,13 +32,21 @@ final class Recorder: NSObject {
 
     private static let motionHz = 10.0
     private static let calibrationKey = "calibration"
+    private static let startKey = "start"
+    @ObservationIgnored private let sounds = StartSounds()
+    @ObservationIgnored private var cueTimer: Timer?
+    @ObservationIgnored private var lastTimeToGun: Double?
 
     init(store: SessionStore) {
         self.store = store
         let saved = UserDefaults.standard.data(forKey: Self.calibrationKey)
             .flatMap { try? JSONDecoder().decode(Calibration.self, from: $0) } ?? Calibration()
         calibration = saved
-        state = InstrumentState(calibration: saved)
+        // Pings and the countdown survive a restart of the app, but not until the next day.
+        let start = UserDefaults.standard.data(forKey: Self.startKey)
+            .flatMap { try? JSONDecoder().decode(StartSetup.self, from: $0) }
+            .flatMap { Self.now - $0.t < 6 * 3600 ? $0 : nil } ?? StartSetup()
+        state = InstrumentState(calibration: saved, start: start)
         super.init()
         location.delegate = self
         location.desiredAccuracy = kCLLocationAccuracyBestForNavigation
@@ -45,6 +55,7 @@ final class Recorder: NSObject {
         location.pausesLocationUpdatesAutomatically = false
         location.headingFilter = 1
         motion.deviceMotionUpdateInterval = 1 / Self.motionHz
+        runCues()
     }
 
     // MARK: Sensors
@@ -88,8 +99,14 @@ final class Recorder: NSObject {
     private func receive(_ record: LogRecord) {
         if case .fix(let f) = record, !gate.accepts(f) { return }
         if case .motion(let m) = record { levelSamples?.append(m.g) }
+        let before = state.startResult
         state.apply(record)
         file?.append(record)
+        if let result = state.startResult, result != before {
+            sounds.play(result)
+            clearAlert(result)
+            file?.append(.event(Event(t: Self.now, type: result.rawValue)))
+        }
     }
 
     // MARK: Calibration
@@ -101,20 +118,76 @@ final class Recorder: NSObject {
         let level = Calibration.level(from: levelSamples ?? [])
         levelSamples = nil
         guard let level else { return false }
-        save(Calibration(t: Self.now, level: level, levelledAt: Self.now, headingOffset: calibration.headingOffset))
+        calibrate { $0.level = level; $0.levelledAt = Self.now }
         return true
     }
 
     func setHeadingOffset(_ offset: Double) {
-        save(Calibration(t: Self.now, level: calibration.level, levelledAt: calibration.levelledAt,
-                         headingOffset: offset))
+        calibrate { $0.headingOffset = offset }
     }
 
-    private func save(_ c: Calibration) {
+    func setBow(ahead: Double, phoneToStarboard: Double) {
+        calibrate { $0.bowAhead = ahead; $0.phoneToStarboard = phoneToStarboard }
+    }
+
+    private func calibrate(_ change: (inout Calibration) -> Void) {
+        var c = calibration
+        change(&c)
+        c.t = Self.now
         calibration = c
         UserDefaults.standard.set(try? JSONEncoder().encode(c), forKey: Self.calibrationKey)
         // Written into the recording too, so replay and export switch at the same moment.
         receive(.calibration(c))
+    }
+
+    // MARK: Start
+
+    /// OCS stays until the boat is back or the crew taps it. The others get out of the way.
+    private func clearAlert(_ result: StartResult) {
+        guard result != .ocs else { return }
+        let gun = state.start.gun
+        Task {
+            try? await Task.sleep(for: .seconds(result == .close ? 10 : 5))
+            if state.startResult == result, state.start.gun == gun { dismissedResult = result }
+        }
+    }
+
+    func setEnd(_ end: LineEnd, _ point: GeoPoint) { changeStart { $0[end] = point } }
+    func swapEnds() { changeStart { ($0.pin, $0.boat) = ($0.boat, $0.pin) } }
+    func clearLine() { changeStart { $0.pin = nil; $0.boat = nil } }
+    func startCountdown(minutes: Double) { changeStart { $0.gun = Self.now + minutes * 60 } }
+    func cancelCountdown() { changeStart { $0.gun = nil } }
+    func syncGun() { changeStart { $0.syncToMinute(at: Self.now) } }
+    func adjustGun(by seconds: Double) { changeStart { if let gun = $0.gun { $0.gun = gun + seconds } } }
+
+    private func changeStart(_ change: (inout StartSetup) -> Void) {
+        var s = state.start
+        change(&s)
+        if s.gun != state.start.gun { dismissedResult = nil }
+        s.t = Self.now
+        UserDefaults.standard.set(try? JSONEncoder().encode(s), forKey: Self.startKey)
+        receive(.start(s))
+        runCues()
+    }
+
+    /// Watches the clock closely while there is a gun to come.
+    private func runCues() {
+        cueTimer?.invalidate()
+        cueTimer = nil
+        lastTimeToGun = nil
+        guard let left = state.timeToGun(at: Self.now), left > 0 else { return }
+        let timer = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.checkCue() }
+        }
+        RunLoop.main.add(timer, forMode: .common) // keeps beeping while a menu is open
+        cueTimer = timer
+    }
+
+    private func checkCue() {
+        guard let left = state.timeToGun(at: Self.now) else { return }
+        if let before = lastTimeToGun, let cue = StartCue.between(before, left) { sounds.play(cue) }
+        lastTimeToGun = left
+        if left <= 0 { cueTimer?.invalidate(); cueTimer = nil }
     }
 
     // MARK: Recording
@@ -133,10 +206,13 @@ final class Recorder: NSObject {
             return
         }
         problem = nil
-        state = InstrumentState(calibration: calibration)
+        var setup = state.start
+        setup.t = header.startedAt
+        state = InstrumentState(calibration: calibration, start: setup)
         var inUse = calibration
         inUse.t = header.startedAt
         file?.append(.calibration(inUse))
+        file?.append(.start(setup))
         gate = FixGate(startedAt: header.startedAt)
         recording = header
         startSensors()

@@ -11,9 +11,21 @@ public struct Calibration: Codable, Equatable, Sendable {
     public var level: [Double]?
     /// Added to the compass: covers a mount that isn't square to the boat, and nearby metal.
     public var headingOffset: Double
+    /// Metres from the phone forward to the bow, and from the centreline to the phone
+    /// (positive if the phone is to starboard). Nil in older recordings.
+    public var bowAhead: Double?
+    public var phoneToStarboard: Double?
 
-    public init(t: Double = 0, level: [Double]? = nil, levelledAt: Double? = nil, headingOffset: Double = 0) {
+    /// Estimates for a phone at a J/24's companionway, until measured.
+    public static let defaultBowAhead = 5.5
+    public static let defaultPhoneToStarboard = 0.4
+    /// J/24 length overall, metres.
+    static let hullLength = 7.32
+
+    public init(t: Double = 0, level: [Double]? = nil, levelledAt: Double? = nil, headingOffset: Double = 0,
+                bowAhead: Double? = nil, phoneToStarboard: Double? = nil) {
         self.t = t; self.levelledAt = levelledAt; self.level = level; self.headingOffset = headingOffset
+        self.bowAhead = bowAhead; self.phoneToStarboard = phoneToStarboard
     }
 
     /// Averages gravity over several seconds of an upright boat. Nil if there is no data,

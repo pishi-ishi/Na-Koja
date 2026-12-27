@@ -4,6 +4,7 @@ import SwiftUI
 /// Choices kept between launches.
 enum Setting {
     static let night = "night"
+    static let page = "page"
     static let magnetic = "magnetic"
     static let magneticDefault = true
 }
@@ -55,7 +56,7 @@ struct Instruments: View {
     }
 }
 
-private struct Box<Content: View>: View {
+struct Box<Content: View>: View {
     let title: String
     let corner: String
     @ViewBuilder let content: Content
@@ -77,7 +78,7 @@ private struct Box<Content: View>: View {
 }
 
 /// Fills whatever space the box has left.
-private struct BigNumber: View {
+struct BigNumber: View {
     let text: String
     init(_ text: String) { self.text = text }
 
@@ -208,6 +209,11 @@ enum Format {
     static func duration(_ seconds: Double) -> String {
         let s = Int(max(0, seconds))
         return String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60)
+    }
+    /// 4:59 before the gun. Rounds up, so 0:00 shows only once it has gone.
+    static func countdown(_ seconds: Double) -> String {
+        let s = seconds > 0 ? Int(seconds.rounded(.up)) : Int(-seconds)
+        return String(format: "%d:%02d", s / 60, s % 60)
     }
     static func nauticalMiles(_ metres: Double) -> String {
         String(format: "%.2f", metres / Units.metresPerNauticalMile)

@@ -8,6 +8,7 @@ struct MainView: View {
     let library: Library
     @Binding var sheet: Sheet?
     @State private var confirmStop = false
+    @AppStorage(Setting.page) private var page = Page.sail
     @AppStorage(Setting.night) private var night = false
     @AppStorage(Setting.magnetic) private var magnetic = Setting.magneticDefault
 
@@ -29,9 +30,21 @@ struct MainView: View {
                     recordButton(now: now)
                 }
                 warnings
-                Instruments(state: recorder.state, now: now)
+                PagePicker(page: $page)
+                switch page {
+                case .sail:
+                    Instruments(state: recorder.state, now: now)
+                case .start:
+                    StartReadouts(state: recorder.state, now: now)
+                    StartControls(recorder: recorder, now: now)
+                }
             }
             .padding(.horizontal, 8)
+            .overlay {
+                if recorder.dismissedResult != recorder.state.startResult {
+                    StartAlert(state: recorder.state, now: now) { recorder.dismissedResult = recorder.state.startResult }
+                }
+            }
         }
         .background(Color(.systemBackground))
         .confirmationDialog("Stop recording?", isPresented: $confirmStop, titleVisibility: .visible) {
@@ -110,5 +123,20 @@ private struct Warning: View {
                 .background(.orange, in: .rect(cornerRadius: 10))
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// The two instrument pages.
+enum Page: String { case sail, start }
+
+struct PagePicker: View {
+    @Binding var page: Page
+
+    var body: some View {
+        Picker("Page", selection: $page) {
+            Text("Sailing").tag(Page.sail)
+            Text("Start line").tag(Page.start)
+        }
+        .pickerStyle(.segmented)
     }
 }

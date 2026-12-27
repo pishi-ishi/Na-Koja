@@ -10,6 +10,7 @@ struct SessionView: View {
     @State private var replay: Replay?
     @State private var failed = false
     @State private var playing = false
+    @State private var page = Page.sail
     @State private var speed = 10.0
     @State private var exporting = false
     @State private var shared: SharedFile?
@@ -31,7 +32,15 @@ struct SessionView: View {
             }
             .disabled(replay == nil)
             if let replay {
-                Instruments(state: replay.state, now: replay.now)
+                if replay.state.start.gun != nil || replay.state.start.line != nil { PagePicker(page: $page) }
+                Group {
+                    if page == .start {
+                        StartReadouts(state: replay.state, now: replay.now)
+                    } else {
+                        Instruments(state: replay.state, now: replay.now)
+                    }
+                }
+                .overlay(alignment: .top) { resultBadge(replay.state.startResult) }
                 controls(replay)
             } else if failed {
                 ContentUnavailableView("This recording could not be read", systemImage: "exclamationmark.triangle")
@@ -46,9 +55,11 @@ struct SessionView: View {
             guard replay == nil else { return }
             guard let session = await library.load(id) else { failed = true; return }
             name = session.header.name
-            replay = await Task.detached { Replay(session) }.value
+            let loaded = await Task.detached { Replay(session) }.value
+            if session.records.contains(where: { if case .start(let s) = $0 { return s.gun != nil } else { return false } }) { page = .start }
+            replay = loaded
             #if DEBUG
-            if ProcessInfo.processInfo.arguments.contains("-smokeTest") { playing = true }
+            if ProcessInfo.processInfo.arguments.contains("-smokeTest") { replay?.seek(to: 40); playing = true }
             #endif
         }
         .task(id: playing) {
@@ -64,6 +75,19 @@ struct SessionView: View {
             if replay?.isFinished == true { playing = false }
         }
         .sheet(item: $shared) { ShareSheet(url: $0.url) }
+    }
+
+    @ViewBuilder private func resultBadge(_ result: StartResult?) -> some View {
+        if let result, page == .start {
+            let (text, color): (String, Color) = switch result {
+            case .ocs: ("OCS", .red)
+            case .close: ("CLOSE", .orange)
+            case .returned: ("OCS, RETURNED", .green)
+            case .clear: ("CLEAR START", .green)
+            }
+            Text(text).font(.headline.bold()).foregroundStyle(.black)
+                .padding(.horizontal, 14).padding(.vertical, 6).background(color, in: .capsule).padding(.top, 6)
+        }
     }
 
     private func controls(_ replay: Replay) -> some View {

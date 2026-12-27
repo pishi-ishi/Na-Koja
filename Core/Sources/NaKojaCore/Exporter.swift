@@ -51,7 +51,7 @@ public enum Exporter {
         <?xml version="1.0" encoding="UTF-8"?>
         <gpx version="1.1" creator="Na Koja" xmlns="http://www.topografix.com/GPX/1/1" xmlns:gpxtpx="http://www.garmin.com/xmlschemas/TrackPointExtension/v2" xmlns:nk="https://github.com/pishi-ishi/Na-Koja">
         <metadata><name>\(xml(session.header.name))</name><time>\(iso(session.header.startedAt, time))</time></metadata>
-        <trk><name>\(xml(session.header.name))</name>
+        \(waypoints(session))<trk><name>\(xml(session.header.name))</name>
 
         """
         var last: Double?
@@ -82,6 +82,16 @@ public enum Exporter {
         return out + "</trk>\n</gpx>\n"
     }
 
+    /// The start line as last set.
+    private static func waypoints(_ session: Session) -> String {
+        let setup = session.records.reversed().lazy.compactMap { r -> StartSetup? in
+            if case .start(let s) = r, s.line != nil { return s } else { return nil }
+        }.first
+        return [("Pin end", setup?.pin), ("Committee boat end", setup?.boat)].compactMap { name, p in
+            p.map { "<wpt lat=\"\(num($0.lat, 7))\" lon=\"\(num($0.lon, 7))\"><name>\(name)</name></wpt>\n" }
+        }.joined()
+    }
+
     // MARK: CSV
 
     /// One row per GPS fix, with heading and heel as displayed at that moment. `phone_heading_*`
@@ -92,6 +102,7 @@ public enum Exporter {
             + "sog_knots,sog_accuracy_knots,cog_deg,cog_accuracy_deg,"
             + "heading_mag_deg,heading_true_deg,heel_deg,pitch_deg,"
             + "phone_heading_mag_deg,phone_heading_true_deg,phone_heading_accuracy_deg,"
+            + "distance_to_line_m,time_to_gun_s,"
             + "gravity_x,gravity_y,gravity_z\n"
         var state = InstrumentState()
         var sum = [0.0, 0.0, 0.0], n = 0.0
@@ -110,6 +121,7 @@ public enum Exporter {
                            num(state.headingMagnetic(at: f.rx), 1), num(state.headingTrue(at: f.rx), 1),
                            num(state.heel(at: f.rx), 1), num(state.pitch(at: f.rx), 1),
                            num(state.heading?.mag, 1), num(state.heading?.tru, 1), num(state.heading?.acc, 1)]
+                row += [num(state.lineReading(at: f.rx)?.distance, 1), num(state.timeToGun(at: f.rx), 1)]
                 row += sum.map { n > 0 ? num($0 / n, 4) : "" }
                 out += row.joined(separator: ",") + "\n"
                 sum = [0, 0, 0]; n = 0
@@ -127,11 +139,13 @@ public enum Exporter {
         struct Point: Encodable {
             var t, lat, lon: Double
             var sogKnots, cog, headingMagnetic, headingTrue, heel, pitch: Double?
+            var distanceToLine, timeToGun: Double?
         }
         struct Document: Encodable {
             var header: SessionHeader
             var track: [Point] = []
             var calibrations: [Calibration] = []
+            var starts: [StartSetup] = []
             var fixes: [Fix] = []
             var headings: [Heading] = []
             var motion: [Motion] = []
@@ -146,13 +160,15 @@ public enum Exporter {
             case .motion(let v): doc.motion.append(v)
             case .event(let v): doc.events.append(v)
             case .calibration(let v): doc.calibrations.append(v)
+            case .start(let v): doc.starts.append(v)
             }
         }
         func r(_ v: Double?) -> Double? { v.map { ($0 * 100).rounded() / 100 } }
         doc.track = readings(session).map { f, s in
             Point(t: f.t, lat: f.lat, lon: f.lon, sogKnots: r(s.sogKnots(at: f.rx)), cog: r(f.cog),
                   headingMagnetic: r(s.headingMagnetic(at: f.rx)), headingTrue: r(s.headingTrue(at: f.rx)),
-                  heel: r(s.heel(at: f.rx)), pitch: r(s.pitch(at: f.rx)))
+                  heel: r(s.heel(at: f.rx)), pitch: r(s.pitch(at: f.rx)),
+                  distanceToLine: r(s.lineReading(at: f.rx)?.distance), timeToGun: r(s.timeToGun(at: f.rx)))
         }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]

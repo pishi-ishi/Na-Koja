@@ -4,9 +4,9 @@ A sailing instrument and race recorder for iPhone. **Not for safety-critical nav
 
 **V1:** records GPS, compass and motion; replays recordings; exports GPX, CSV and JSON.
 
-**V2 (this version):** portrait instrument screen with heading, speed and heel; calibration.
+**V2:** portrait instrument screen with heading, speed and heel; calibration.
 
-**V3:** start line pings, distance and time to line, countdown, OCS.
+**V3 (this version):** start line pings, distance and time to line, countdown, OCS.
 
 **V4:** analytics.
 
@@ -38,7 +38,26 @@ and steel. Then open the menu > Calibrate:
 1. **Heel:** boat upright, crew centred, press Set zero heel. Redo it whenever the phone is remounted.
 2. **Heading:** motor straight above 2 knots with little wind or current, then Match heading to COG.
 
-Heel is positive to starboard in exports. Bearings on screen are magnetic unless you turn that off
+Heel is positive to starboard in exports. 3. **Bow position:** measure from the phone to the bow, and from the centreline to the phone.
+
+## Start line
+
+Open **Start line** at the top of the screen.
+
+1. With the bow at the pin, press **Ping pin**. With the bow at the committee boat, press **Ping boat**.
+   The course side is worked out from these: the pin is on the left looking up the course. If it is laid
+   the other way round, use the "..." menu > Swap ends.
+2. Press **Start 5:00** at the warning signal. **Sync** goes to the nearest whole minute.
+3. **To line** is from the nearest part of the hull. **Burn** is the time to lose; **Late** is the time you are short.
+4. At the gun the screen turns red for OCS, or orange if it is within GPS error (about 2 m), where only the
+   race committee can say. It turns green once the whole hull is back behind the line.
+
+It cannot see the race committee's signals, and phone GPS can be wrong. Check that your class and sailing
+instructions allow GPS start aids.
+
+## Notes
+
+Bearings on screen are magnetic unless you turn that off
 in the menu. Exports give heading both ways; COG in exports is always true.
 
 The screen stays on for as long as the app is open, recording or not.
@@ -54,7 +73,7 @@ The screen stays on for as long as the app is open, recording or not.
 ## Recording format (`.nkj`)
 
 One JSON object per line, appended as it happens, so a crash loses about a second. `k` is the kind:
-`header`, `calibration`, `fix`, `motion`, `heading`, `event`. Times are Unix seconds, speeds m/s, angles degrees.
+`header`, `calibration`, `start`, `fix`, `motion`, `heading`, `event`. Times are Unix seconds, speeds m/s, angles degrees.
 Motion is in the phone's axes, so heel can be calculated later from V1 recordings.
 See `Core/Sources/NaKojaCore/Records.swift`.
 

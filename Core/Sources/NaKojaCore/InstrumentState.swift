@@ -20,8 +20,14 @@ public struct InstrumentState: Equatable, Sendable {
     public private(set) var motionCount = 0
     public private(set) var isStopped = false
     public private(set) var calibration: Calibration
+    public private(set) var start: StartSetup
+    /// How the boat was placed at the gun.
+    public private(set) var startResult: StartResult?
+    private var gunJudged = false
+    /// The first verdict extrapolates; the next fix from after the gun settles it.
+    private var verdictIsProvisional = false
     private var anchor: Fix?
-    /// Fixes with a speed from the last `trendWindow` seconds, oldest first.
+    /// Fixes from the last `trendWindow` seconds, oldest first.
     private var recent: [Fix] = []
     private var axes: BoatAxes
     private var gravity: Vec?
@@ -34,8 +40,12 @@ public struct InstrumentState: Equatable, Sendable {
     /// Time constant that takes waves and vibration out of heel and heading.
     static let smoothing = 1.0
 
-    public init(calibration: Calibration = Calibration()) {
+    /// How far the position relative to the line can be wrong, in metres. Phone GPS allows no better.
+    public static let lineUncertainty = 2.0
+
+    public init(calibration: Calibration = Calibration(), start: StartSetup = StartSetup()) {
         self.calibration = calibration
+        self.start = start
         axes = Self.axes(for: calibration)
     }
 
@@ -54,7 +64,11 @@ public struct InstrumentState: Equatable, Sendable {
             calibration = c
             axes = Self.axes(for: c)
             bow = nil
+        case .start(let s):
+            if s.gun != start.gun { startResult = nil; gunJudged = false; verdictIsProvisional = false }
+            start = s
         }
+        judgeStart(at: record.arrival)
     }
 
     private mutating func apply(_ m: Motion) {
@@ -79,7 +93,7 @@ public struct InstrumentState: Equatable, Sendable {
         fixCount += 1
         // After lost GPS the old speeds say nothing about the present.
         if let last = recent.last, f.t - last.t > Self.staleAfter { recent = [] }
-        if f.sog != nil { recent.append(f) }
+        recent.append(f)
         recent.removeAll { f.t - $0.t > Self.trendWindow }
         guard f.hAcc <= 20 else { return }
         if let sog = f.sog, (f.sogAcc ?? 0) <= 1 { maxSog = max(maxSog, sog) }
@@ -104,6 +118,7 @@ public struct InstrumentState: Equatable, Sendable {
         guard let fix = currentFix(at: now), let sog = fix.sog,
               let first = recent.first, fix.t - first.t >= Self.trendWindow / 2 else { return nil }
         let earlier = recent.dropLast().compactMap(\.sog)
+        guard !earlier.isEmpty else { return nil }
         return (sog - earlier.reduce(0, +) / Double(earlier.count)) * Units.knotsPerMps
     }
 
@@ -150,6 +165,99 @@ public struct InstrumentState: Equatable, Sendable {
     public func headingOffsetMatchingCOG(at now: Double) -> Double? {
         guard let sog = sogKnots(at: now), sog >= 2, let cog = cog(at: now), let heading = headingTrue(at: now) else { return nil }
         return Angle.difference(0, calibration.headingOffset + Angle.difference(heading, cog))
+    }
+
+    // MARK: Start line
+
+    /// Where the phone is, or was a moment ago: between two fixes if there is a later one,
+    /// otherwise carried forward at the last speed and course to make up for GPS delay.
+    private func position(at time: Double) -> GeoPoint? {
+        guard let last = recent.last else { return nil }
+        if time < last.t, let i = recent.lastIndex(where: { $0.t <= time }) {
+            let a = recent[i], b = recent[i + 1]
+            let f = (time - a.t) / (b.t - a.t)
+            return GeoPoint(lat: a.lat + (b.lat - a.lat) * f, lon: a.lon + (b.lon - a.lon) * f)
+        }
+        let p = GeoPoint(lat: last.lat, lon: last.lon)
+        guard let sog = last.sog, let cog = last.cog else { return p }
+        return p.moved(sog * min(max(time - last.t, 0), Self.staleAfter), towards: cog)
+    }
+
+    /// The bow's direction, from the compass, or from COG if there is none and the boat is moving.
+    private func bowBearing(at now: Double) -> Double? {
+        if let h = headingTrue(at: now) { return h }
+        guard let fix = currentFix(at: now), let sog = fix.sog, sog >= 0.5 else { return nil }
+        return fix.cog
+    }
+
+    private func hull(from phone: GeoPoint, bearing: Double) -> (bow: GeoPoint, stern: GeoPoint) {
+        let ahead = calibration.bowAhead ?? Calibration.defaultBowAhead
+        let aside = calibration.phoneToStarboard ?? Calibration.defaultPhoneToStarboard
+        let centre = phone.moved(-aside, towards: bearing + 90)
+        return (centre.moved(ahead, towards: bearing), centre.moved(ahead - Calibration.hullLength, towards: bearing))
+    }
+
+    /// Where the bow is, for pinging an end of the line. When nearly stopped, the last five
+    /// seconds are averaged. Nil without a usable position and direction.
+    public func bowPosition(at now: Double) -> GeoPoint? {
+        guard let fix = currentFix(at: now), fix.hAcc <= 20,
+              let bearing = bowBearing(at: now), var phone = position(at: now) else { return nil }
+        let last = recent.filter { fix.t - $0.t <= 5 }
+        if last.count >= 3, last.allSatisfy({ ($0.sog ?? 0) < 0.5 }) {
+            phone = GeoPoint(lat: last.map(\.lat).reduce(0, +) / Double(last.count),
+                             lon: last.map(\.lon).reduce(0, +) / Double(last.count))
+        }
+        return hull(from: phone, bearing: bearing).bow
+    }
+
+    /// Metres that the furthest part of the hull is over the line at `time`.
+    private func hullOver(_ line: StartLine, at time: Double, now: Double) -> Double? {
+        guard currentFix(at: now) != nil, let bearing = bowBearing(at: now), let phone = position(at: time) else { return nil }
+        let h = hull(from: phone, bearing: bearing)
+        return max(line.courseSide(h.bow), line.courseSide(h.stern))
+    }
+
+    public func lineReading(at now: Double) -> LineReading? {
+        guard let line = start.line, let over = hullOver(line, at: now, now: now),
+              let bearing = bowBearing(at: now), let phone = position(at: now), let fix = currentFix(at: now) else { return nil }
+        var reading = LineReading(distance: -over, beyond: line.beyond(hull(from: phone, bearing: bearing).bow))
+        if over < 0, let sog = fix.sog, let cog = fix.cog {
+            let closing = line.closing(speed: sog, bearing: cog)
+            if closing > 0.3 { reading.timeToLine = -over / closing }
+        }
+        return reading
+    }
+
+    /// Seconds until the gun; negative after it.
+    public func timeToGun(at now: Double) -> Double? { start.gun.map { $0 - now } }
+
+    /// Seconds to lose before the gun; negative when late. Nil unless approaching the line.
+    public func timeToBurn(at now: Double) -> Double? {
+        guard let left = timeToGun(at: now), left > 0, let toLine = lineReading(at: now)?.timeToLine else { return nil }
+        return left - toLine
+    }
+
+    private mutating func judgeStart(at now: Double) {
+        guard let gun = start.gun, now >= gun, let line = start.line else { return }
+        func verdict() -> StartResult? {
+            hullOver(line, at: gun, now: now).map {
+                $0 > Self.lineUncertainty ? .ocs : $0 > -Self.lineUncertainty ? .close : .clear
+            }
+        }
+        if !gunJudged {
+            gunJudged = true
+            guard now - gun <= 3 else { return } // opened long after the start
+            startResult = verdict()
+            verdictIsProvisional = true
+        }
+        if verdictIsProvisional, let fix, fix.t >= gun {
+            verdictIsProvisional = false
+            if now - gun <= Self.staleAfter + 2 { startResult = verdict() ?? startResult }
+        }
+        if !verdictIsProvisional, startResult == .ocs || startResult == .close,
+           let over = hullOver(line, at: now, now: now), over < -Self.lineUncertainty {
+            startResult = .returned
+        }
     }
 
     private func currentFix(at now: Double) -> Fix? {

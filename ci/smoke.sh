@@ -11,17 +11,15 @@ xcrun simctl install "$udid" "$app"
 xcrun simctl privacy "$udid" grant location "$id"
 xcrun simctl location "$udid" start --speed=3 --interval=1 50.7400,-1.3800 50.7600,-1.3800
 xcrun simctl launch "$udid" "$id" -smokeTest
-sleep 12
-xcrun simctl io "$udid" screenshot smoke/recording.png
 docs=$(xcrun simctl get_app_container "$udid" "$id" data)/Documents
-for _ in $(seq 240); do
+for _ in $(seq 400); do
   [ -e "$docs/smoke-done" ] && break
   for request in "$docs"/photograph-*; do
     [ -e "$request" ] || continue
     xcrun simctl io "$udid" screenshot "smoke/${request##*photograph-}.png"
     rm "$request"
   done
-  sleep 0.5
+  sleep 0.3
 done
 cp -R "$docs/." smoke/
 [ -e "$docs/smoke-done" ] || { echo "The app never finished"; exit 1; }
