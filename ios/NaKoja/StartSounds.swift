@@ -25,22 +25,22 @@ final class StartSounds {
 
     func play(_ cue: StartCue) {
         switch cue {
-        case .tick: play(.tick)
-        case .minute: play(.minute)
-        case .gun: play(.gun)
+        case .tick: sound(.tick)
+        case .minute: sound(.minute)
+        case .gun: sound(.gun)
         }
     }
 
     func play(_ result: StartResult) {
         switch result {
-        case .ocs: play(.ocs); UINotificationFeedbackGenerator().notificationOccurred(.error)
-        case .close: play(.close); UINotificationFeedbackGenerator().notificationOccurred(.warning)
-        case .returned: play(.clear); UINotificationFeedbackGenerator().notificationOccurred(.success)
+        case .ocs: sound(.ocs); UINotificationFeedbackGenerator().notificationOccurred(.error)
+        case .close: sound(.close); UINotificationFeedbackGenerator().notificationOccurred(.warning)
+        case .returned: sound(.clear); UINotificationFeedbackGenerator().notificationOccurred(.success)
         case .clear: break
         }
     }
 
-    private func play(_ sound: Sound) {
+    private func sound(_ name: Sound) {
         if players.isEmpty {
             try? AVAudioSession.sharedInstance().setCategory(.playback, options: .mixWithOthers)
             for s in Sound.allCases {
@@ -48,8 +48,8 @@ final class StartSounds {
                 players[s]?.prepareToPlay()
             }
         }
-        players[sound]?.currentTime = 0
-        players[sound]?.play()
+        players[name]?.currentTime = 0
+        players[name]?.play()
     }
 
     /// A mono 16-bit WAV file.
