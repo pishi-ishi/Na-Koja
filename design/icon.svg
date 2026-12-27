@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024"><rect width="1024" height="1024" fill="#ffffff"/>
+<path d="M556.3 197.1A318 318 0 0 1 826.9 467.7" fill="none" stroke="#1769e0" stroke-width="36"/>
+<path d="M826.9 556.3A318 318 0 0 1 556.3 826.9" fill="none" stroke="#0b0d14" stroke-width="36"/>
+<path d="M467.7 826.9A318 318 0 0 1 197.1 556.3" fill="none" stroke="#1769e0" stroke-width="36"/>
+<path d="M197.1 467.7A318 318 0 0 1 467.7 197.1" fill="none" stroke="#0b0d14" stroke-width="36"/>
+<polygon points="512.0,42.0 480.6,213.6 543.4,213.6" fill="#f0252b"/>
+<polygon points="982.0,512.0 810.4,480.6 810.4,543.4" fill="#0b0d14"/>
+<polygon points="512.0,982.0 543.4,810.4 480.6,810.4" fill="#0b0d14"/>
+<polygon points="42.0,512.0 213.6,543.4 213.6,480.6" fill="#0b0d14"/>
+<circle cx="512" cy="512" r="272" fill="#0b0d14"/>
+<text x="190" y="868" font-family="Liberation Sans,Arial,Helvetica" font-weight="700" font-size="104" text-anchor="middle" fill="#0b0d14">SW</text>
+<circle cx="534" cy="330" r="40" fill="#ffffff"/>
+<path d="M540 424L548 542" fill="none" stroke="#ffffff" stroke-width="72" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M548 548L580 640L626 716" fill="none" stroke="#ffffff" stroke-width="46" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M544 548L494 628L476 716" fill="none" stroke="#ffffff" stroke-width="46" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M562 412L608 474L614 548" fill="none" stroke="#ffffff" stroke-width="34" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M524 412L478 488L444 556" fill="none" stroke="#ffffff" stroke-width="34" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M446 567L336 688" fill="none" stroke="#ffffff" stroke-width="22" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M374 646L336 688" fill="none" stroke="#f0252b" stroke-width="22" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

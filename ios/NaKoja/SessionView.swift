@@ -40,7 +40,7 @@ struct SessionView: View {
                         Instruments(state: replay.state, now: replay.now)
                     }
                 }
-                .overlay(alignment: .top) { resultBadge(replay.state.startResult) }
+                .overlay(alignment: .topTrailing) { resultBadge(replay.state.startResult) }
                 controls(replay)
             } else if failed {
                 ContentUnavailableView("This recording could not be read", systemImage: "exclamationmark.triangle")
@@ -86,7 +86,7 @@ struct SessionView: View {
             case .clear: ("CLEAR START", .green)
             }
             Text(text).font(.headline.bold()).foregroundStyle(.black)
-                .padding(.horizontal, 14).padding(.vertical, 6).background(color, in: .capsule).padding(.top, 6)
+                .padding(.horizontal, 14).padding(.vertical, 6).background(color, in: .capsule).padding(8)
         }
     }
 

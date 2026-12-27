@@ -32,6 +32,7 @@ jobs:
           cp -R build/Build/Products/Release-iphoneos/NaKoja.app Payload/
           lipo -archs Payload/NaKoja.app/NaKoja | grep -qx arm64
           plutil -extract UIBackgroundModes json -o - Payload/NaKoja.app/Info.plist
+          plutil -extract CFBundleIcons.CFBundlePrimaryIcon.CFBundleIconName raw -o - Payload/NaKoja.app/Info.plist | grep -qx AppIcon
           zip -qry NaKoja.ipa Payload
           unzip -l NaKoja.ipa
       - uses: actions/upload-artifact@v4
