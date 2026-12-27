@@ -60,7 +60,8 @@ instructions allow GPS start aids.
 Bearings on screen are magnetic unless you turn that off
 in the menu. Exports give heading both ways; COG in exports is always true.
 
-The screen stays on for as long as the app is open, recording or not.
+The screen stays on only while recording. Press Record before the countdown, or the phone may lock
+and the beeps stop.
 
 ## Layout
 
