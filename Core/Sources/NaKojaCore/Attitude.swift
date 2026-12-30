@@ -15,6 +15,8 @@ public struct Calibration: Codable, Equatable, Sendable {
     /// (positive if the phone is to starboard). Nil in older recordings.
     public var bowAhead: Double?
     public var phoneToStarboard: Double?
+    /// Testing on foot: distances are from the phone itself, with no boat around it.
+    public var onFoot: Bool?
 
     /// Estimates for a phone at a J/24's companionway, until measured.
     public static let defaultBowAhead = 5.5
@@ -23,9 +25,9 @@ public struct Calibration: Codable, Equatable, Sendable {
     static let hullLength = 7.32
 
     public init(t: Double = 0, level: [Double]? = nil, levelledAt: Double? = nil, headingOffset: Double = 0,
-                bowAhead: Double? = nil, phoneToStarboard: Double? = nil) {
+                bowAhead: Double? = nil, phoneToStarboard: Double? = nil, onFoot: Bool? = nil) {
         self.t = t; self.levelledAt = levelledAt; self.level = level; self.headingOffset = headingOffset
-        self.bowAhead = bowAhead; self.phoneToStarboard = phoneToStarboard
+        self.bowAhead = bowAhead; self.phoneToStarboard = phoneToStarboard; self.onFoot = onFoot
     }
 
     /// Averages gravity over several seconds of an upright boat. Nil if there is no data,

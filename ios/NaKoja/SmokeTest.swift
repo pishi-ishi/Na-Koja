@@ -22,6 +22,7 @@ enum SmokeTest {
         await photograph("ocs")
         await recorder.stop()
         recorder.cancelCountdown()
+        await photograph("no-timer")
         for format in ExportFormat.allCases {
             _ = await library.export(id, as: format, to: .documentsDirectory)
         }

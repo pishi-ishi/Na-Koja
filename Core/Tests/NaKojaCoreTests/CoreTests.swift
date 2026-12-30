@@ -413,6 +413,43 @@ final class CoreTests: XCTestCase {
         XCTAssertNil(s.startResult)
     }
 
+    /// Walks north over the line and back; the last leg is within the 2 m of jitter allowance.
+    func crossings(gun: Double? = nil, east: Double = 50) -> Int {
+        var s = InstrumentState(calibration: Calibration(onFoot: true), start: setup(gun: gun))
+        s.apply(.heading(Heading(t: t0, mag: 0, tru: 0, acc: 5)))
+        for (i, north) in [-6.0, -3, -1, 1, 3, 1, -1, 1, -1, -3, 1].enumerated() {
+            let t = t0 + Double(i), p = pin.moved(north, towards: 0).moved(east, towards: 90)
+            s.apply(.motion(Motion(t: t, g: [0, -1, 0], q: DemoSession.quaternion(heading: 0, heel: 0))))
+            s.apply(.fix(Fix(t: t, rx: t, lat: p.lat, lon: p.lon, hAcc: 4, sog: 0)))
+        }
+        return s.untimedCrossings
+    }
+
+    func testCrossingWithoutTheTimer() {
+        XCTAssertEqual(crossings(), 2, "not repeated by jitter")
+        XCTAssertEqual(crossings(gun: t0 + 300), 0, "the countdown has its own alarms")
+        XCTAssertEqual(crossings(east: 105), 0, "round the end")
+    }
+
+    func testOnFootIgnoresTheBoat() {
+        var s = onWater(north: -20, setup())
+        s.apply(.calibration(Calibration(t: t0, bowAhead: 5, phoneToStarboard: 0.4, onFoot: true)))
+        for heading in [0.0, 90, 180, 270] {
+            for i in 1...50 { s.apply(.motion(Motion(t: t0 + Double(i) / 100, g: [0, -1, 0], q: DemoSession.quaternion(heading: heading * d, heel: 0)))) }
+            XCTAssertEqual(s.lineReading(at: t0 + 0.5)!.distance, 20, accuracy: 0.01)
+        }
+    }
+
+    func testWeakGPSWidensTheMargin() {
+        // Bow 4 m over at the gun: a definite OCS with good GPS, too close to call with weak.
+        for (accuracy, expected) in [(4.0, StartResult.ocs), (14, .close)] {
+            var s = onWater(north: -1, setup(gun: t0 + 1))
+            let p = pin.moved(-1, towards: 0).moved(50, towards: 90)
+            s.apply(.fix(Fix(t: t0 + 1, rx: t0 + 1, lat: p.lat, lon: p.lon, hAcc: accuracy, sog: 0)))
+            XCTAssertEqual(s.startResult, expected)
+        }
+    }
+
     func testSync() {
         func synced(_ left: Double) -> Double { var s = setup(gun: t0 + left); s.syncToMinute(at: t0); return s.gun! - t0 }
         XCTAssertEqual(synced(238), 240)

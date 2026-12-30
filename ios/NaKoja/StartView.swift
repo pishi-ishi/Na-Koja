@@ -28,8 +28,15 @@ struct StartReadouts: View {
 
     private var countdown: some View {
         let left = state.timeToGun(at: now)
-        return Box(title: (left ?? 1) > 0 ? "TO START" : "SINCE START", corner: "") {
-            BigNumber(left.map(Format.countdown) ?? "-:--")
+        return Box(title: left.map { $0 > 0 ? "TO START" : "SINCE START" } ?? "TIMER OFF", corner: "") {
+            if let left {
+                BigNumber(Format.countdown(left))
+            } else {
+                Text("NO OCS ALARM\nuntil you start the timer")
+                    .font(.system(size: 28, weight: .bold)).multilineTextAlignment(.center)
+                    .minimumScaleFactor(0.5).foregroundStyle(.orange)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
         }
     }
 
@@ -68,7 +75,7 @@ struct StartReadouts: View {
         switch reading.beyond {
         case .pin: return "OUTSIDE THE PIN END"
         case .boat: return "OUTSIDE THE BOAT END"
-        case nil: return "Line \(Int(line.length.rounded())) m · accuracy about ±\(Int(InstrumentState.lineUncertainty)) m"
+        case nil: return "Line \(Int(line.length.rounded())) m · GPS ±\(Int((state.fix?.hAcc ?? 0).rounded())) m\(state.calibration.onFoot == true ? " · ON FOOT" : "")"
         }
     }
 }
@@ -100,6 +107,8 @@ struct StartControls: View {
             HStack(spacing: 8) {
                 pingButton(.pin, "PIN")
                 Menu {
+                    Button("Practice: 1 minute to start", systemImage: "timer") { recorder.startCountdown(minutes: 1) }
+                    Button("Test OCS alarm", systemImage: "speaker.wave.3") { recorder.testAlarm() }
                     Button("Swap ends", systemImage: "arrow.left.arrow.right") { recorder.swapEnds() }
                     Button("Clear line", systemImage: "trash", role: .destructive) { recorder.clearLine() }
                 } label: {

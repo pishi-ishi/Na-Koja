@@ -49,8 +49,12 @@ Open **Start line** at the top of the screen.
    the other way round, use the "..." menu > Swap ends.
 2. Press **Start 5:00** at the warning signal. **Sync** goes to the nearest whole minute.
 3. **To line** is from the nearest part of the hull. **Burn** is the time to lose; **Late** is the time you are short.
-4. At the gun the screen turns red for OCS, or orange if it is within GPS error (about 2 m), where only the
+4. At the gun the screen turns red for OCS, or orange if it is within GPS error (half of what the phone reports, at least 2 m), where only the
    race committee can say. It turns green once the whole hull is back behind the line.
+
+There is no OCS alarm unless the timer is running. Without it, crossing the line only gives two beeps.
+To try this on land, turn on **Calibrate > Testing on foot**, and use the "..." menu for a 1-minute start
+or to hear the alarm. Turn **Testing on foot** off before sailing.
 
 It cannot see the race committee's signals, and phone GPS can be wrong. Check that your class and sailing
 instructions allow GPS start aids.

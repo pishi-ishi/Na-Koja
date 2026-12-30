@@ -99,9 +99,12 @@ final class Recorder: NSObject {
     private func receive(_ record: LogRecord) {
         if case .fix(let f) = record, !gate.accepts(f) { return }
         if case .motion(let m) = record { levelSamples?.append(m.g) }
-        let before = state.startResult
+        let before = state.startResult, crossings = state.untimedCrossings
         state.apply(record)
         file?.append(record)
+        if state.untimedCrossings > crossings, UserDefaults.standard.string(forKey: Setting.page) == Page.start.rawValue {
+            sounds.playCrossing()
+        }
         if let result = state.startResult, result != before {
             sounds.play(result)
             clearAlert(result)
@@ -129,6 +132,9 @@ final class Recorder: NSObject {
     func setBow(ahead: Double, phoneToStarboard: Double) {
         calibrate { $0.bowAhead = ahead; $0.phoneToStarboard = phoneToStarboard }
     }
+
+    func setOnFoot(_ on: Bool) { calibrate { $0.onFoot = on } }
+    func testAlarm() { sounds.play(StartResult.ocs) }
 
     private func calibrate(_ change: (inout Calibration) -> Void) {
         var c = calibration

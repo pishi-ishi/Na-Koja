@@ -54,8 +54,10 @@ struct CalibrationView: View {
                             get: { ahead }, set: { recorder.setBow(ahead: $0, phoneToStarboard: aside) }), in: 0...12, step: 0.1)
                         Stepper("Right of centre \(String(format: "%.1f m", aside))", value: .init(
                             get: { aside }, set: { recorder.setBow(ahead: ahead, phoneToStarboard: $0) }), in: -2...2, step: 0.1)
+                        Toggle("Testing on foot", isOn: .init(
+                            get: { saved.onFoot == true }, set: { recorder.setOnFoot($0) }))
                     } header: { Text("3. Bow position") } footer: {
-                        Text("Measure along the boat from the phone to the front of the bow, and from the centreline to the phone. Distance to line is measured from the hull, so every bit counts.")
+                        Text("Measure along the boat from the phone to the front of the bow, and from the centreline to the phone. Distance to line is measured from the hull, so every bit counts.\n\nTesting on foot measures from the phone itself and ignores the boat. Turn it off before sailing.")
                     }
                 }
                 .monospacedDigit()

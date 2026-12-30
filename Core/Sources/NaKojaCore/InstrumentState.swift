@@ -40,8 +40,13 @@ public struct InstrumentState: Equatable, Sendable {
     /// Time constant that takes waves and vibration out of heel and heading.
     static let smoothing = 1.0
 
-    /// How far the position relative to the line can be wrong, in metres. Phone GPS allows no better.
-    public static let lineUncertainty = 2.0
+    /// How far the position relative to the line may be wrong, in metres. Part of the GPS error is
+    /// shared with the pings, so half of what the phone reports is used, and never under 2 m.
+    public var lineUncertainty: Double { max(2, (fix?.hAcc ?? 0) / 2) }
+
+    /// Times the line has been crossed to the course side with no countdown set, for a beep.
+    public private(set) var untimedCrossings = 0
+    private var isBehindLine = false
 
     public init(calibration: Calibration = Calibration(), start: StartSetup = StartSetup()) {
         self.calibration = calibration
@@ -66,9 +71,11 @@ public struct InstrumentState: Equatable, Sendable {
             bow = nil
         case .start(let s):
             if s.gun != start.gun { startResult = nil; gunJudged = false; verdictIsProvisional = false }
+            if s.gun != start.gun || s.line != start.line { isBehindLine = false }
             start = s
         }
         judgeStart(at: record.arrival)
+        if case .fix = record { countCrossing(at: record.arrival) }
     }
 
     private mutating func apply(_ m: Motion) {
@@ -191,6 +198,7 @@ public struct InstrumentState: Equatable, Sendable {
     }
 
     private func hull(from phone: GeoPoint, bearing: Double) -> (bow: GeoPoint, stern: GeoPoint) {
+        if calibration.onFoot == true { return (phone, phone) }
         let ahead = calibration.bowAhead ?? Calibration.defaultBowAhead
         let aside = calibration.phoneToStarboard ?? Calibration.defaultPhoneToStarboard
         let centre = phone.moved(-aside, towards: bearing + 90)
@@ -241,7 +249,7 @@ public struct InstrumentState: Equatable, Sendable {
         guard let gun = start.gun, now >= gun, let line = start.line else { return }
         func verdict() -> StartResult? {
             hullOver(line, at: gun, now: now).map {
-                $0 > Self.lineUncertainty ? .ocs : $0 > -Self.lineUncertainty ? .close : .clear
+                $0 > lineUncertainty ? .ocs : $0 > -lineUncertainty ? .close : .clear
             }
         }
         if !gunJudged {
@@ -255,8 +263,19 @@ public struct InstrumentState: Equatable, Sendable {
             if now - gun <= Self.staleAfter + 2 { startResult = verdict() ?? startResult }
         }
         if !verdictIsProvisional, startResult == .ocs || startResult == .close,
-           let over = hullOver(line, at: now, now: now), over < -Self.lineUncertainty {
+           let over = hullOver(line, at: now, now: now), over < -lineUncertainty {
             startResult = .returned
+        }
+    }
+
+    /// Has to go 2 m back before it counts again, so that jitter on the line doesn't repeat it.
+    private mutating func countCrossing(at now: Double) {
+        guard start.gun == nil, let reading = lineReading(at: now) else { return }
+        if reading.distance > 2 {
+            isBehindLine = true
+        } else if reading.distance < 0, isBehindLine {
+            isBehindLine = false
+            if reading.beyond == nil { untimedCrossings += 1 }
         }
     }
 

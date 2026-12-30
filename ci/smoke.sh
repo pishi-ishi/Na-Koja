@@ -23,6 +23,10 @@ for _ in $(seq 400); do
 done
 cp -R "$docs/." smoke/
 [ -e "$docs/smoke-done" ] || { echo "The app never finished"; exit 1; }
+# The home screen, to see the app's icon.
+xcrun simctl terminate "$udid" "$id"
+sleep 3
+xcrun simctl io "$udid" screenshot smoke/home.png
 cat smoke/raw-location.txt || true; echo
 # Small copies in the log, so the screens can be reviewed without downloading the artifact.
 mkdir -p build/small
@@ -31,8 +35,4 @@ for shot in smoke/*.png; do
   sips -s format jpeg -s formatOptions 45 --resampleWidth 390 "$shot" --out "build/small/$name.jpg" >/dev/null
   echo "SHOT $name $(base64 -i "build/small/$name.jpg" | tr -d '\n')"
 done
-# The home screen, to see the app's icon.
-xcrun simctl terminate "$udid" "$id"
-sleep 3
-xcrun simctl io "$udid" screenshot smoke/home.png
 python3 ci/check_exports.py smoke

@@ -8,7 +8,7 @@ final class StartSounds {
     private var players: [Sound: AVAudioPlayer] = [:]
 
     enum Sound: CaseIterable {
-        case tick, minute, gun, ocs, close, clear
+        case tick, minute, gun, ocs, close, clear, crossed
 
         /// Pitch in hertz (0 is silence) and length in seconds of each note.
         fileprivate var notes: [(Double, Double)] {
@@ -18,6 +18,7 @@ final class StartSounds {
             case .gun: [(1500, 1.2)]
             case .ocs: Array(repeating: [(900, 0.25), (600, 0.25)], count: 5).flatMap { $0 }
             case .close: [(700, 0.3), (0, 0.15), (700, 0.3)]
+            case .crossed: [(1000, 0.2), (0, 0.1), (1000, 0.2)]
             case .clear: [(900, 0.15), (1200, 0.15), (1600, 0.3)]
             }
         }
@@ -39,6 +40,9 @@ final class StartSounds {
         case .clear: break
         }
     }
+
+    /// The line was crossed with no countdown running.
+    func playCrossing() { sound(.crossed); UINotificationFeedbackGenerator().notificationOccurred(.warning) }
 
     private func sound(_ name: Sound) {
         if players.isEmpty {
