@@ -64,8 +64,8 @@ instructions allow GPS start aids.
 Bearings on screen are magnetic unless you turn that off
 in the menu. Exports give heading both ways; COG in exports is always true.
 
-The screen stays on only while recording. Press Record before the countdown, or the phone may lock
-and the beeps stop.
+The screen stays on whenever the app is open. In strong sun that adds heat: shade the phone, take off its
+case and lower the brightness. The app warns when iOS says the phone is hot.
 
 ## Layout
 

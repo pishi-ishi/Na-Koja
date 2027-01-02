@@ -62,9 +62,16 @@ public struct Motion: Codable, Equatable, Sendable {
     public var r: [Double]?
     /// Attitude quaternion w,x,y,z relative to magnetic north, z up.
     public var q: [Double]?
+    /// Magnetic field with the phone's own magnetism removed, microtesla. Nil until iOS has calibrated it.
+    public var b: [Double]?
+    /// Sensor readings untouched by iOS, to find out what went wrong: gyro in rad/s, magnetometer in microtesla.
+    public var rawGyro: [Double]?
+    public var rawField: [Double]?
 
-    public init(t: Double, g: [Double], a: [Double]? = nil, r: [Double]? = nil, q: [Double]? = nil) {
+    public init(t: Double, g: [Double], a: [Double]? = nil, r: [Double]? = nil, q: [Double]? = nil,
+                b: [Double]? = nil, rawGyro: [Double]? = nil, rawField: [Double]? = nil) {
         self.t = t; self.g = g; self.a = a; self.r = r; self.q = q
+        self.b = b; self.rawGyro = rawGyro; self.rawField = rawField
     }
 }
 
@@ -86,6 +93,8 @@ public struct Event: Codable, Equatable, Sendable {
     public var note: String?
 
     public static let stop = "stop"
+    /// How hot the phone is, in the note.
+    public static let thermal = "thermal"
 
     public init(t: Double, type: String, note: String? = nil) {
         self.t = t; self.type = type; self.note = note

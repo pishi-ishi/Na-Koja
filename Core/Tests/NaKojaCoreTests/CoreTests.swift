@@ -250,6 +250,54 @@ final class CoreTests: XCTestCase {
         XCTAssertNil(state([0, 1, 0], q: [0.5, 0.5, -0.5, -0.5]).headingMagnetic(at: t0))
     }
 
+    /// iOS's idea of gravity and heading wanders off while the boat holds 300° magnetic and 15° of heel.
+    /// Each step gives the error in iOS's heading to add, and whether the magnetic field is known.
+    func drifting(field: Bool) -> InstrumentState {
+        var s = InstrumentState()
+        s.apply(.heading(Heading(t: t0, mag: 0, tru: 0, acc: 5)))
+        let heading = 300 * d, heel = 15 * d, dip = -64 * d // the field in Sydney points up
+        let axes = BoatAxes.upright
+        let down = axes.down * cos(heel) + axes.starboard * sin(heel)
+        let right = axes.starboard * cos(heel) - axes.down * sin(heel)
+        let north = axes.forward * cos(heading) - right * sin(heading)
+        let b = (north * cos(dip) + down * sin(dip)) * 57
+        for i in 0...6000 {
+            let t = Double(i) / 10, wrong = min(1, t / 600)
+            let g = axes.down * cos(heel - 40 * d * wrong) + axes.starboard * sin(heel - 40 * d * wrong)
+            s.apply(.motion(Motion(t: t0 + t, g: g.array, a: (down - g).array,
+                                   q: DemoSession.quaternion(heading: heading + 150 * d * wrong, heel: heel - 40 * d * wrong),
+                                   b: field ? b.array : nil)))
+        }
+        return s
+    }
+
+    func testSensorFaultIsCorrected() {
+        let s = drifting(field: true)
+        XCTAssertTrue(s.isMotionFaulty)
+        XCTAssertEqual(s.heel(at: t0 + 600)!, 15, accuracy: 1)
+        XCTAssertEqual(Angle.difference(300, s.headingMagnetic(at: t0 + 600)!), 0, accuracy: 3)
+    }
+
+    func testFaultWithoutAFieldShowsNoHeading() {
+        let s = drifting(field: false)
+        XCTAssertEqual(s.heel(at: t0 + 600)!, 15, accuracy: 1)
+        XCTAssertNil(s.headingMagnetic(at: t0 + 600))
+    }
+
+    func testCompassAgreesWithAttitude() {
+        for heading in stride(from: 0.0, to: 360, by: 30) {
+            for heel in [-30.0, 0, 30] {
+                let q = DemoSession.quaternion(heading: heading * d, heel: heel * d)
+                // North and up seen from the phone: undo the attitude.
+                let back = [q[0], -q[1], -q[2], -q[3]]
+                let b = Vec(25, 0, 51).rotated(by: back)
+                var s = state([sin(heel * d), -cos(heel * d), 0], q: q)
+                s.apply(.motion(Motion(t: t0 + 0.1, g: [sin(heel * d), -cos(heel * d), 0], a: [0, 0, 0], q: q, b: b.array)))
+                XCTAssertEqual(Angle.difference(heading, s.headingMagnetic(at: t0 + 0.1)!), 0, accuracy: 1e-4)
+            }
+        }
+    }
+
     func testSmoothingAcrossNorth() {
         var s = InstrumentState()
         for i in 0..<100 {

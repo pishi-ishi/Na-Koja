@@ -34,6 +34,22 @@ public struct InstrumentState: Equatable, Sendable {
     /// Bow direction as north, west, up.
     private var bow: Vec?
 
+    // iOS works out gravity and attitude from all the sensors together. On a boat that has been seen
+    // to fail, 40° out in heel and 150° in heading, while the accelerometer alone stayed right.
+    // So its answer is used for quick changes only, and is pulled back to what the sensors say.
+    /// Error in iOS's gravity: real accelerations average out to nothing, so what is left is error.
+    private var gravityError = Vec(0, 0, 0)
+    /// The same over a longer time, to tell a fault from a run of waves.
+    private var lastingError = Vec(0, 0, 0)
+    /// Compass minus iOS's heading, as a direction (x = cosine, y = sine).
+    private var headingError: Vec?
+    private var faultSeen: Double?
+
+    static let gravityCorrection = 3.0
+    static let headingCorrection = 5.0
+    /// In g, about 6°. Good sailing data stays under 0.055.
+    static let faultLimit = 0.1
+
     /// Speed is compared with its average over this many seconds.
     public static let trendWindow = 10.0
 
@@ -82,17 +98,46 @@ public struct InstrumentState: Equatable, Sendable {
         let dt = motion.map { m.t - $0.t } ?? .infinity
         motion = m
         motionCount += 1
-        guard let g = Vec(m.g) else { return }
+        guard var g = Vec(m.g) else { return }
+        let measured = g
         // After a gap, start afresh instead of blending with an old reading.
-        let weight = (0...2).contains(dt) ? 1 - exp(-dt / Self.smoothing) : 1
+        let isContinuous = (0...2).contains(dt)
+        if !isContinuous { gravityError = Vec(0, 0, 0); lastingError = gravityError; headingError = nil; faultSeen = nil }
+        if isContinuous, let a = m.a.flatMap(Vec.init) {
+            gravityError = gravityError + (a - gravityError) * (1 - exp(-dt / Self.gravityCorrection))
+            lastingError = lastingError + (a - lastingError) * (1 - exp(-dt / 10))
+            if lastingError.length > Self.faultLimit { faultSeen = m.t }
+        }
+        g = g + gravityError
+        let weight = isContinuous ? 1 - exp(-dt / Self.smoothing) : 1
         func blend(_ old: Vec?, _ new: Vec) -> Vec { old.map { $0 + (new - $0) * weight } ?? new }
         gravity = blend(gravity, g)
         // The attitude must agree with gravity; if not, show no heading rather than a wrong one.
-        if let q = m.q, q.count == 4, g.rotated(by: q).z < -0.9 {
-            bow = blend(bow, axes.forward.rotated(by: q))
+        if let q = m.q, q.count == 4, measured.rotated(by: q).z < -0.9 {
+            let now = axes.forward.rotated(by: q)
+            bow = blend(bow, now)
+            if let compass = Self.compass(field: m.b, down: g, forward: axes.forward) {
+                let e = compass - atan2(-now.y, now.x), new = Vec(cos(e), sin(e), 0)
+                let w = isContinuous ? 1 - exp(-dt / Self.headingCorrection) : 1
+                headingError = headingError.map { $0 + (new - $0) * w } ?? new
+            }
         } else {
             bow = nil
         }
+    }
+
+    /// Magnetic heading in radians from the field and gravity alone.
+    private static func compass(field: [Double]?, down: Vec, forward: Vec) -> Double? {
+        // The Earth's field is 25 to 65 µT; anything far outside that is a magnet or a bad reading.
+        guard let b = field.flatMap(Vec.init), (20...80).contains(b.length), let down = down.unit,
+              let east = down.cross(b).unit else { return nil }
+        return atan2(forward.dot(east), forward.dot(east.cross(down)))
+    }
+
+    /// iOS's motion processing has lately contradicted the accelerometer. Heel is still right.
+    public var isMotionFaulty: Bool {
+        guard let motion, let faultSeen else { return false }
+        return motion.t - faultSeen < 60
     }
 
     private mutating func apply(_ f: Fix) {
@@ -150,7 +195,10 @@ public struct InstrumentState: Equatable, Sendable {
     /// Where the bow points, relative to magnetic north.
     public func headingMagnetic(at now: Double) -> Double? {
         guard isMotionLive(at: now), let bow else { return nil }
-        return Angle.normalized(atan2(-bow.y, bow.x) * Angle.degrees + calibration.headingOffset)
+        // With no magnetic field to check against, show nothing in a fault rather than a wrong heading.
+        if headingError == nil, isMotionFaulty { return nil }
+        let correction = headingError.map { atan2($0.y, $0.x) } ?? 0
+        return Angle.normalized((atan2(-bow.y, bow.x) + correction) * Angle.degrees + calibration.headingOffset)
     }
 
     /// Nil until the phone has worked out the local magnetic variation.

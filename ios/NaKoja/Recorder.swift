@@ -17,6 +17,7 @@ final class Recorder: NSObject {
     private(set) var problem: String?
     private(set) var authorization = CLAuthorizationStatus.notDetermined
     private(set) var isPrecise = true
+    private(set) var temperature = ProcessInfo.ThermalState.nominal
 
     var isRecording: Bool { recording != nil }
 
@@ -55,6 +56,12 @@ final class Recorder: NSObject {
         location.pausesLocationUpdatesAutomatically = false
         location.headingFilter = 1
         motion.deviceMotionUpdateInterval = 1 / Self.motionHz
+        motion.gyroUpdateInterval = 1 / Self.motionHz
+        motion.magnetometerUpdateInterval = 1 / Self.motionHz
+        NotificationCenter.default.addObserver(forName: ProcessInfo.thermalStateDidChangeNotification, object: nil,
+                                               queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.noteTemperature() }
+        }
         runCues()
     }
 
@@ -67,6 +74,7 @@ final class Recorder: NSObject {
         location.startUpdatingLocation()
         if CLLocationManager.headingAvailable() { location.startUpdatingHeading() }
         startMotion()
+        noteTemperature()
     }
 
     func stopSensors() {
@@ -74,11 +82,17 @@ final class Recorder: NSObject {
         location.stopUpdatingLocation()
         location.stopUpdatingHeading()
         motion.stopDeviceMotionUpdates()
+        motion.stopGyroUpdates()
+        motion.stopMagnetometerUpdates()
     }
 
     private func startMotion() {
         guard motion.isDeviceMotionAvailable else { return }
         let north = CMMotionManager.availableAttitudeReferenceFrames().contains(.xMagneticNorthZVertical)
+        // Kept beside the processed readings; see InstrumentState for why.
+        motion.startGyroUpdates()
+        motion.startMagnetometerUpdates()
+        let sensors = motion
         motion.startDeviceMotionUpdates(using: north ? .xMagneticNorthZVertical : .xArbitraryZVertical,
                                         to: .main) { [weak self] m, _ in
             guard let m else { return }
@@ -86,14 +100,32 @@ final class Recorder: NSObject {
             let age = ProcessInfo.processInfo.systemUptime - m.timestamp
             func r(_ v: Double) -> Double { (v * 1e5).rounded() / 1e5 }
             let q = m.attitude.quaternion
+            let b = m.magneticField
+            let gyro = sensors.gyroData?.rotationRate, field = sensors.magnetometerData?.magneticField
             let record = Motion(
                 t: Self.now - age,
                 g: [r(m.gravity.x), r(m.gravity.y), r(m.gravity.z)],
                 a: [r(m.userAcceleration.x), r(m.userAcceleration.y), r(m.userAcceleration.z)],
                 r: [r(m.rotationRate.x), r(m.rotationRate.y), r(m.rotationRate.z)],
-                q: north ? [r(q.w), r(q.x), r(q.y), r(q.z)] : nil)
+                q: north ? [r(q.w), r(q.x), r(q.y), r(q.z)] : nil,
+                b: b.accuracy == .uncalibrated ? nil : [r(b.field.x), r(b.field.y), r(b.field.z)],
+                rawGyro: gyro.map { [r($0.x), r($0.y), r($0.z)] },
+                rawField: field.map { [r($0.x), r($0.y), r($0.z)] })
             MainActor.assumeIsolated { self?.receive(.motion(record)) }
         }
+    }
+
+    /// iOS dims the screen when hot and shuts down when hotter, so warn while there is time to shade it.
+    private func noteTemperature() {
+        temperature = ProcessInfo.processInfo.thermalState
+        let name = switch temperature {
+        case .nominal: "normal"
+        case .fair: "warm"
+        case .serious: "hot"
+        case .critical: "critical"
+        @unknown default: "unknown"
+        }
+        file?.append(.event(Event(t: Self.now, type: Event.thermal, note: name)))
     }
 
     private func receive(_ record: LogRecord) {
@@ -222,9 +254,9 @@ final class Recorder: NSObject {
         gate = FixGate(startedAt: header.startedAt)
         recording = header
         startSensors()
+        noteTemperature()
         location.allowsBackgroundLocationUpdates = true
         location.showsBackgroundLocationIndicator = true
-        UIApplication.shared.isIdleTimerDisabled = true // the screen stays on only while recording
     }
 
     func stop() async {
@@ -233,7 +265,6 @@ final class Recorder: NSObject {
         self.file = nil
         isSaving = true
         location.allowsBackgroundLocationUpdates = false
-        UIApplication.shared.isIdleTimerDisabled = false
         await file.finish()
         recording = nil
         isSaving = false

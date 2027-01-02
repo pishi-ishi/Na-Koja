@@ -99,6 +99,9 @@ struct MainView: View {
 
     @ViewBuilder private var warnings: some View {
         if let problem = recorder.problem { Warning(problem) }
+        if recorder.temperature == .serious || recorder.temperature == .critical {
+            Warning("PHONE HOT. Shade it or lower the brightness, or it may shut down.")
+        }
         if recorder.authorization == .denied || recorder.authorization == .restricted {
             Warning("Location is off for Na Koja. Tap to open Settings.", opensSettings: true)
         } else if !recorder.isPrecise {

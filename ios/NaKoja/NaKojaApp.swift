@@ -26,7 +26,9 @@ struct NaKojaApp: App {
             .preferredColorScheme(night ? .dark : .light)
             .onChange(of: phase, initial: true) { _, phase in
                 switch phase {
-                case .active: recorder.startSensors()
+                case .active:
+                    recorder.startSensors()
+                    UIApplication.shared.isIdleTimerDisabled = true // the screen stays on whenever the app is open
                 case .background: if !recorder.isRecording { recorder.stopSensors() }
                 default: break
                 }

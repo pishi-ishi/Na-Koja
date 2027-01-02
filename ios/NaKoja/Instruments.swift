@@ -185,6 +185,8 @@ struct SensorStatus: View {
             }
             if !state.isMotionLive(at: now) {
                 light("No motion sensor", .orange)
+            } else if state.isMotionFaulty {
+                light(state.headingMagnetic(at: now) == nil ? "COMPASS FAULT" : "Sensor drift, corrected", .orange)
             } else if let heading = state.heading, heading.acc > 20 {
                 light("Compass ±\(Int(heading.acc))°", .orange)
             }
